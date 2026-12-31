@@ -34,7 +34,6 @@ jobs:
         run: ruff check . --no-cache
       - name: Type check
         run: mypy synthmarket
-        continue-on-error: true
       - name: Tests with coverage
         run: python -m pytest -p no:cacheprovider --cov=synthmarket --cov-report=term-missing
       - name: Compile
@@ -51,4 +50,4 @@ jobs:
       - name: Install audit tool
         run: python -m pip install -U pip-audit && python -m pip install -e .
       - name: Audit dependencies
-        run: pip-audit --strict
+        run: pip-audit --strict --skip-editable

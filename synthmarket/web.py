@@ -144,7 +144,7 @@ def coerce_params(raw: dict[str, Any]) -> dict[str, Any]:
 
     strategy = _coerce_strategy(raw)
     portfolio = _coerce_portfolio(raw, tickers)
-    params = {
+    params: dict[str, Any] = {
         "ticker": tickers[0],
         "tickers": tickers,
         "ticker_text": ",".join(tickers),
@@ -330,6 +330,7 @@ def run_pipeline(job: WebJob, store: Optional[SynthMarketStore] = None) -> None:
     artifact = trainer.fit(prepared)
 
     _update(job, "running", "generate", 0.72, f"Generating {params['n_paths']} synthetic path(s)")
+    generator: MultiAssetSyntheticMarketGenerator | SyntheticMarketGenerator
     if is_multi_asset:
         generator = MultiAssetSyntheticMarketGenerator.from_artifact(artifact, device=params["device"])
     else:
@@ -725,8 +726,7 @@ def main() -> None:
         fallback_port = find_available_port(args.host, args.port + 1)
         server = ThreadingHTTPServer((args.host, fallback_port), make_handler(manager))
 
-    host, port = server.server_address
-    print(f"SynthMarket web dashboard running at http://{host}:{port}")
+    print(f"SynthMarket web dashboard running at http://{args.host}:{server.server_port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

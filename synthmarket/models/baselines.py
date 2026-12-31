@@ -532,6 +532,7 @@ class RegimeSwitchingModel:
         if self._rows is None:
             raise RuntimeError("Call fit() before save().")
         target = _checkpoint(path, ".npz")
+        assert self._labels is not None and self._transition is not None and self._initial is not None
         np.savez_compressed(target, rows=self._rows, labels=self._labels,
                             transition=self._transition, initial=self._initial,
                             n_regimes=self.n_regimes, seed=json.dumps(self.seed))

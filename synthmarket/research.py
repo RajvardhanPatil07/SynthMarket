@@ -176,7 +176,7 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
 
         if not {"Open", "High", "Low", "Close", "Volume"} <= set(frame.columns):
             raise ValueError("Execution requires actual Open, High, Low, Close and Volume fields.")
-        config = ExecutionConfig(
+        execution_config = ExecutionConfig(
             fee_bps=_number(payload.get("fee_bps", 1), "fee_bps", 0, 100),
             spread_bps=_number(payload.get("spread_bps", 2), "spread_bps", 0, 200),
             slippage_bps=_number(payload.get("slippage_bps", 2), "slippage_bps", 0, 200),
@@ -188,10 +188,12 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
         ]
         split = int(.75 * len(frame))
         train_size, test_size = max(100, len(frame) // 2), max(25, len(frame) // 5)
-        params = {"config": config.to_dict(), "candidates": [s.to_dict() for s in candidates],
+        params = {"config": execution_config.to_dict(), "candidates": [s.to_dict() for s in candidates],
                   "heldout_start": str(frame.index[split]), "train_size": train_size, "test_size": test_size}
         # Strategy candidate selection happens within chronological walk-forward folds.
-        report = run_execution_backtest(frame, strategy=candidates[1], config=config, start_at=frame.index[split])
+        report = run_execution_backtest(
+            frame, strategy=candidates[1], config=execution_config, start_at=frame.index[split],
+        )
         training = frame.iloc[:split]
         features = ohlcv_to_features(training).to_numpy()
         # Fit only pre-holdout OHLCV feature vectors. Keep each generated path independent.
@@ -210,7 +212,9 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
                 validate_ohlcv(bars, raise_on_error=True)
                 paths.append(bars)
             panel = pd.concat(paths, keys=range(stress_paths), names=["path_id", "date"])
-            stress_metrics[name] = run_execution_backtest(panel, strategy=candidates[1], config=config).per_path
+            stress_metrics[name] = run_execution_backtest(
+                panel, strategy=candidates[1], config=execution_config,
+            ).per_path
         params.update(stress_models=list(stress_models), stress_paths=stress_paths, stress_horizon=stress_horizon)
         result = {
             "heldout_fixed_strategy": report.to_dict(),
@@ -220,8 +224,10 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
                 "Synthetic volumes and fills are hypothetical, not predictions of real liquidity."
             ),
             "walk_forward": walk_forward_test(frame, candidates, train_size=train_size,
-                                             test_size=test_size, config=config),
-            "training_parameter_sensitivity": parameter_sensitivity(frame.iloc[:split], candidates, config=config),
+                                             test_size=test_size, config=execution_config),
+            "training_parameter_sensitivity": parameter_sensitivity(
+                frame.iloc[:split], candidates, config=execution_config,
+            ),
             "heldout_start": str(frame.index[split]),
         }
     else:

@@ -230,6 +230,7 @@ def validate_strategy_parameters(template: str, parameters: dict[str, Any]) -> N
     definition = TEMPLATE_DEFINITIONS[template]
     for name, spec in definition["parameters"].items():
         value = parameters.get(name, spec.get("default"))
+        parsed: int | float
         if spec["type"] == "int":
             parsed = _coerce_int(value, name, spec["min"], spec["max"])
         else:

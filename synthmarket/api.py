@@ -6,6 +6,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 from .models.registry import get_model, list_models
 from .research import STATISTICAL_MODELS, run_research
@@ -14,38 +18,20 @@ API_VERSION = "0.3.0"
 MAX_PATHS = 100
 MAX_HORIZON = 2520
 
-try:
-    from fastapi import FastAPI, HTTPException
-    from fastapi.responses import FileResponse
-    from fastapi.staticfiles import StaticFiles
-    from pydantic import BaseModel, Field
-except ImportError:  # pragma: no cover - optional dependency
-    FastAPI = None  # type: ignore[assignment,misc]
-    HTTPException = None  # type: ignore[assignment,misc]
-    BaseModel = object  # type: ignore[assignment,misc]
-    Field = None  # type: ignore[assignment,misc]
 
 
-if FastAPI is not None:
+class GenerateRequest(BaseModel):
+    """Validated request for statistical-baseline path generation."""
 
-    class GenerateRequest(BaseModel):
-        """Validated request for statistical-baseline path generation."""
-
-        close: list[float] = Field(min_length=31, max_length=2000)
-        model: str = "block-bootstrap"
-        n_paths: int = Field(default=10, ge=1, le=MAX_PATHS)
-        horizon: int = Field(default=252, ge=2, le=MAX_HORIZON)
-        seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
-
-else:
-    GenerateRequest = None  # type: ignore[assignment,misc]
+    close: list[float] = Field(min_length=31, max_length=2000)
+    model: str = "block-bootstrap"
+    n_paths: int = Field(default=10, ge=1, le=MAX_PATHS)
+    horizon: int = Field(default=252, ge=2, le=MAX_HORIZON)
+    seed: int | None = Field(default=None, ge=0, le=2**32 - 1)
 
 
 def create_app() -> Any:
     """Create the HTTP API application."""
-    if FastAPI is None or GenerateRequest is None:
-        raise ImportError("Install the API extra with: pip install 'synthmarket[api]'")
-
     application = FastAPI(title="SynthMarket API", version=API_VERSION)
 
     @application.get("/health")
@@ -105,4 +91,4 @@ def create_app() -> Any:
     return application
 
 
-app = create_app() if FastAPI is not None else None
+app = create_app()

@@ -151,6 +151,7 @@ class FinancialFeatureScaler:
 
     def transform(self, data: Union[pd.DataFrame, np.ndarray], columns: Optional[Sequence[str]] = None) -> pd.DataFrame:
         self._require_fitted()
+        assert self.center_ is not None and self.scale_ is not None
         frame = _as_feature_frame(data, self.columns_ if columns is None else columns)
         values = frame[self.columns_].to_numpy(dtype=np.float64)
 
@@ -171,6 +172,7 @@ class FinancialFeatureScaler:
         columns: Optional[Sequence[str]] = None,
     ) -> pd.DataFrame:
         self._require_fitted()
+        assert self.center_ is not None and self.scale_ is not None
         frame = _as_feature_frame(data, self.columns_ if columns is None else columns)
         values = frame[self.columns_].to_numpy(dtype=np.float64)
 
