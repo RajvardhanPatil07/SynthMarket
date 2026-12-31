@@ -1,3 +1,201 @@
+function setupResearchWorkspace() {
+  const $ = (id) => document.getElementById(id);
+  const status = $("researchStatus");
+  let csv = null, report = null, running = false;
+  const history = [];
+  const tabs = [...document.querySelectorAll("[data-research-tab]")];
+  function activate(tab) {
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-selected", String(active));
+      item.tabIndex = active ? 0 : -1;
+      $(item.dataset.researchTab).hidden = !active;
+    });
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activate(tab));
+    tab.addEventListener("keydown", (event) => {
+      const offsets = {ArrowLeft: -1, ArrowRight: 1};
+      if (event.key in offsets) {
+        event.preventDefault();
+        const next = tabs[(index + offsets[event.key] + tabs.length) % tabs.length];
+        activate(next); next.focus();
+      }
+    });
+  });
+  function theme(value) {
+    document.documentElement.dataset.theme = value;
+    try { localStorage.setItem("synthmarket-theme", value); } catch (_) { /* storage unavailable */ }
+    $("researchTheme").textContent = value === "dark" ? "Light" : "Dark";
+    drawFan();
+  }
+  let initial = "light";
+  try { initial = localStorage.getItem("synthmarket-theme") || "light"; } catch (_) { /* storage unavailable */ }
+  $("researchTheme").addEventListener("click", () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+  $("researchCsv").addEventListener("change", async () => {
+    const file = $("researchCsv").files[0];
+    if (!file) return;
+    if (file.size > 512000) {
+      $("researchCsv").value = ""; csv = null; $("dataStatus").textContent = "File too large; simulated demo selected"; return;
+    }
+    try {
+      csv = await file.text(); $("dataStatus").textContent = file.name;
+    } catch (_) { csv = null; $("dataStatus").textContent = "Could not read file; simulated demo selected"; }
+  });
+  $("resetDataset").addEventListener("click", () => {
+    csv = null; $("researchCsv").value = ""; $("dataStatus").textContent = "Simulated demo selected";
+  });
+  function el(tag, content) {
+    const node = document.createElement(tag);
+    if (content !== undefined) node.textContent = String(content);
+    return node;
+  }
+  function display(value) {
+    if (value === null || value === undefined) return "—";
+    if (typeof value === "number") return Number.isInteger(value) ? String(value) : value.toPrecision(5);
+    return String(value);
+  }
+  function table(obj) {
+    const t = el("table"); const body = el("tbody"); t.append(body);
+    Object.entries(obj).forEach(([key, value]) => {
+      const row = el("tr"); row.append(el("th", key.replaceAll("_", " ")), el("td", display(value))); body.append(row);
+    });
+    return t;
+  }
+  function render(value, depth = 0) {
+    const wrap = el("div"); if (value === null || typeof value !== "object") { wrap.textContent = display(value); return wrap; }
+    const entries = Object.entries(value);
+    if (Array.isArray(value) && value.every((v) => v === null || typeof v !== "object")) {
+      wrap.textContent = value.length > 15 ? `${value.length} observations · export JSON for full series` : value.map(display).join(", "); return wrap;
+    }
+    const scalar = Object.fromEntries(entries.filter(([, v]) => v === null || typeof v !== "object"));
+    if (Object.keys(scalar).length) wrap.append(table(scalar));
+    entries.filter(([, v]) => v !== null && typeof v === "object").forEach(([key, val]) => {
+      const details = el("details");
+      details.open = depth < 1;
+      details.append(el("summary", key.replaceAll("_", " ")));
+      if (depth >= 4 || (Array.isArray(val) && val.length > 40)) details.append(el("p", "Full details are available in the JSON report."));
+      else details.append(render(val, depth + 1));
+      wrap.append(details);
+    });
+    return wrap;
+  }
+  function download(value) {
+    const blob = new Blob([JSON.stringify(value, null, 2)], {type: "application/json"});
+    const href = URL.createObjectURL(blob);
+    const link = el("a"); link.href = href; link.download = `synthmarket-${value.tool}.json`;
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+  function refreshHistory() {
+    const h = $("researchHistory"); h.replaceChildren();
+    if (!history.length) h.append(el("p", "No completed reports yet."));
+    history.forEach((item) => {
+      const row = el("div"); row.className = "research-history-row";
+      row.append(el("span", `${item.tool} · ${item.dataset.version} · ${item.experiment.seed}`));
+      const view = el("button", "Open"); view.className = "secondary-button"; view.addEventListener("click", () => show(item));
+      const save = el("button", "JSON"); save.className = "secondary-button"; save.addEventListener("click", () => download(item));
+      row.append(view, save); h.append(row);
+    });
+  }
+  function drawFan() {
+    const canvas = $("researchChart");
+    const fan = report?.result?.equity_fan;
+    canvas.hidden = !fan || !Array.isArray(fan.p50);
+    if (canvas.hidden) return;
+    const data = ["p05", "p25", "p50", "p75", "p95"].map((key) => fan[key]);
+    if (data.some((v) => !Array.isArray(v) || v.length < 2)) {canvas.hidden = true; return;}
+    const width = canvas.clientWidth || 600, height = 240, dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr; canvas.height = height * dpr;
+    const ctx = canvas.getContext("2d"); if (!ctx) return;
+    ctx.scale(dpr, dpr); ctx.clearRect(0, 0, width, height);
+    const vars = getComputedStyle(document.documentElement), color = (k) => vars.getPropertyValue(k).trim();
+    const pad = 32, min = Math.min(...data.flat()), max = Math.max(...data.flat());
+    const y = (v) => height - pad - ((v - min) / (max - min || 1)) * (height - 2 * pad);
+    const x = (i) => pad + i * (width - 2 * pad) / (data[0].length - 1);
+    ctx.strokeStyle = color("--chart-grid"); ctx.beginPath(); ctx.moveTo(pad, pad); ctx.lineTo(pad, height-pad); ctx.lineTo(width-pad, height-pad); ctx.stroke();
+    ctx.fillStyle = color("--chart-muted"); ctx.font = "12px sans-serif"; ctx.fillText(max.toFixed(2), 2, pad); ctx.fillText(min.toFixed(2), 2, height-pad);
+    const band = (low, high, opacity) => {
+      ctx.fillStyle = color("--chart-accent"); ctx.globalAlpha = opacity; ctx.beginPath();
+      low.forEach((v,i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+      high.slice().reverse().forEach((v,i) => ctx.lineTo(x(high.length-1-i), y(v))); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
+    };
+    band(data[0], data[4], .15); band(data[1], data[3], .25);
+    ctx.strokeStyle = color("--chart-accent"); ctx.lineWidth = 2; ctx.beginPath();
+    data[2].forEach((v,i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v))); ctx.stroke();
+    ctx.fillStyle = color("--chart-text"); ctx.fillText("5–95% / 25–75% / median equity", pad, 16);
+  }
+  function comparisonTable(headers, rows) {
+    const t = el("table"); const head = el("thead"); const header = el("tr");
+    headers.forEach((value) => header.append(el("th", value)));
+    head.append(header); t.append(head); const tbody = el("tbody");
+    rows.forEach((row) => {const tr = el("tr"); row.forEach((value) => tr.append(el("td", display(value)))); tbody.append(tr);});
+    t.append(tbody); return t;
+  }
+  function show(item) {
+    report = item;
+    const output = $("researchOutput");
+    output.replaceChildren(el("p", item.source));
+    if (item.tool === "benchmark" && Array.isArray(item.result.summary)) {
+      output.append(el("h3", "Held-out fidelity · seed mean (lower error is better)"));
+      const metrics = ["test_ks_statistic", "test_var99_abs_error", "test_es99_abs_error",
+        "test_squared_return_acf_mae", "test_cross_asset_correlation_mae", "test_regime_frequency_mae"];
+      output.append(comparisonTable(["Model", "KS", "VaR error", "ES error", "Vol. ACF error", "Correlation error", "Regime error"],
+        item.result.summary.map((row) => [row.model, ...metrics.map((key) => row.metrics[key]?.mean)])));
+    } else if (item.tool === "reverse" && Array.isArray(item.result.evaluated)) {
+      const minimum = item.result.minimum_crash_fraction;
+      output.append(el("h3", minimum === null ? "No tested shock met the breach threshold" :
+        `Smallest tested crash: ${(minimum * 100).toFixed(1)}%`));
+      output.append(comparisonTable(["Crash fraction", "Breach fraction", "Median max drawdown"],
+        item.result.evaluated.map((row) => [row.crash_fraction, row.breach_fraction, row.median_maximum_drawdown])));
+    } else if (item.tool === "scenario") {
+      output.append(el("h3", "Scenario loss distribution"));
+      output.append(table({loss_fraction: item.result.loss_fraction,
+        median_terminal_return: item.result.terminal_return?.p50, median_maximum_drawdown: item.result.maximum_drawdown?.p50}));
+    } else if (item.tool === "execution") {
+      const models = item.result.synthetic_execution_robustness || {};
+      output.append(el("h3", "Synthetic strategy robustness · independent paths"));
+      output.append(comparisonTable(["Model", "Paths", "Median return", "Return p05", "Worst drawdown", "Profitable fraction"],
+        Object.entries(models).map(([name, v]) => [name, v.path_count, v.median_return, v.return_p05, v.worst_drawdown, v.profitable_fraction])));
+    }
+    output.append(render({result: item.result, dataset: item.dataset, experiment: item.experiment}));
+    $("downloadResearch").disabled = false; drawFan();
+  }
+  async function run(tool, form) {
+    if (running) return;
+    if (!$("researchSeed").reportValidity()) return;
+    const values = new FormData(form), payload = {csv, seed: Number($("researchSeed").value)};
+    for (const [key,value] of values) {
+      if (key === "models") continue;
+      payload[key] = form.elements[key].type === "number" ? Number(value) : value;
+    }
+    if (tool === "benchmark") {
+      payload.models = values.getAll("models");
+      if (!payload.models.length || payload.models.length > 4) { status.textContent = "Choose one to four models"; return; }
+    }
+    running = true;
+    const buttons = document.querySelectorAll("form button[type=submit]");
+    buttons.forEach((button) => button.disabled = true);
+    status.textContent = "Running research…";
+    try {
+      const response = await fetch(`/api/research/${tool}`, {method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(payload)});
+      const result = await response.json();
+      if (!response.ok) throw new Error(typeof result.detail === "string" ? result.detail : (result.error || "Request rejected"));
+      show(result); history.unshift(result); if (history.length > 12) history.pop(); refreshHistory();
+      status.textContent = "Complete";
+    } catch (error) { status.textContent = `Research failed: ${error.message}`; }
+    finally { running = false; buttons.forEach((button) => button.disabled = false); }
+  }
+  [["arenaForm","benchmark"], ["scenarioForm","scenario"], ["executionForm","execution"]].forEach(([id,tool]) => {
+    $(id).addEventListener("submit", (event) => {event.preventDefault(); run(event.submitter?.value || tool, event.currentTarget);});
+  });
+  $("downloadResearch").addEventListener("click", () => { if (report) download(report); });
+  window.addEventListener("resize", drawFan);
+  refreshHistory(); theme(initial);
+}
+if (document.getElementById("researchWorkspace")) {
+  setupResearchWorkspace();
+} else {
 const form = document.querySelector("#runForm");
 const runButton = document.querySelector("#runButton");
 const healthDot = document.querySelector("#healthDot");
@@ -989,3 +1187,5 @@ window.addEventListener("resize", redrawCharts);
 
 setActiveTab(document.querySelector(".tab-button.active")?.dataset.tabTarget || "dataTab");
 bootstrap();
+
+}

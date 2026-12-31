@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "fastapi",
+  "functions": {
+    "app.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{tests/**,examples/**,docs/**,artifacts/**,.venv/**}"
+    }
+  },
+  "git": { "deploymentEnabled": { "feat/quant-research-workspace": false } }
+}

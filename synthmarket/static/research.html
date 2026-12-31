@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/static/styles.css">
+  <title>SynthMarket · Quant Research Lab</title>
+</head>
+<body>
+<main class="shell research-shell" id="researchWorkspace">
+  <header class="research-header panel">
+    <div>
+      <h1>SynthMarket <span class="research-muted">/ Quant Research Lab</span></h1>
+      <p>Model validation, conditional scenarios and execution research. No live trades or forecasts.</p>
+    </div>
+    <button type="button" id="researchTheme" class="icon-button" aria-label="Toggle color theme">Dark</button>
+  </header>
+  <section class="panel research-data">
+    <div class="panel-heading"><h2>Dataset &amp; reproducibility</h2><span id="dataStatus" role="status">Simulated demo selected</span></div>
+    <div class="research-grid">
+      <label>Optional CSV (160–2000 observations)<input type="file" id="researchCsv" accept=".csv,text/csv"></label>
+      <label>Random seed<input type="number" id="researchSeed" value="42" min="0" max="4294967294" step="1"></label>
+      <button type="button" id="resetDataset" class="secondary-button">Use simulated demo</button>
+    </div>
+    <p class="research-muted">Upload dated aligned close columns (up to six assets), or Date, Open, High, Low, Close, Volume for execution. The demo is simulated, not real market data. Data is sent in each request; the server does not persist it.</p>
+  </section>
+  <nav class="tabs research-tabs" role="tablist" aria-label="Research workflows">
+    <button class="tab-button active" role="tab" id="arenaTab" aria-selected="true" aria-controls="arenaPanel" data-research-tab="arenaPanel">Model Arena</button>
+    <button class="tab-button" role="tab" id="scenarioTab" aria-selected="false" aria-controls="scenarioPanel" data-research-tab="scenarioPanel" tabindex="-1">Scenario Studio</button>
+    <button class="tab-button" role="tab" id="executionTab" aria-selected="false" aria-controls="executionPanel" data-research-tab="executionPanel" tabindex="-1">Strategy Stress Test</button>
+    <button class="tab-button" role="tab" id="reportsTab" aria-selected="false" aria-controls="reportsPanel" data-research-tab="reportsPanel" tabindex="-1">Experiment Reports</button>
+  </nav>
+  <section class="panel" id="arenaPanel" role="tabpanel" aria-labelledby="arenaTab">
+    <div class="panel-heading"><h2>Held-out model benchmark</h2><span>Chronological 70 / 15 / 15</span></div>
+    <form id="arenaForm">
+      <fieldset class="research-models">
+        <legend>Select up to four CPU models</legend>
+        <label><input type="checkbox" name="models" value="block-bootstrap" checked> Block bootstrap</label>
+        <label><input type="checkbox" name="models" value="stationary-bootstrap" checked> Stationary bootstrap</label>
+        <label><input type="checkbox" name="models" value="garch"> Gaussian GARCH (independent marginals)</label>
+        <label><input type="checkbox" name="models" value="student-t-garch" checked> Correlated Student-t GARCH</label>
+        <label><input type="checkbox" name="models" value="gjr-garch"> Correlated GJR-GARCH</label>
+        <label><input type="checkbox" name="models" value="regime-switching"> Regime switching</label>
+      </fieldset>
+      <div class="research-grid"><label>Paths per seed<input type="number" name="n_paths" value="12" min="2" max="30" required></label></div>
+      <p class="research-muted">All models use the same untouched test data, split and seeds. Neural training and pinned external weights run locally, not on the public server.</p>
+      <button class="primary-button" type="submit">Run model arena</button>
+    </form>
+  </section>
+  <section class="panel" id="scenarioPanel" role="tabpanel" aria-labelledby="scenarioTab" hidden>
+    <div class="panel-heading"><h2>Conditional scenarios &amp; reverse stress</h2><span>Hypothetical assumptions</span></div>
+    <form id="scenarioForm">
+      <div class="research-grid">
+        <label>Horizon (bars)<input type="number" name="horizon" value="30" min="5" max="120" required></label>
+        <label>Paths<input type="number" name="n_paths" value="100" min="10" max="160" required></label>
+        <label>Crash fraction<input type="number" name="crash_fraction" value=".20" min="0" max=".8" step=".01" required></label>
+        <label>Volatility multiplier<input type="number" name="volatility_multiplier" value="1.5" min=".25" max="3" step=".05" required></label>
+        <label>Crisis correlation<input type="number" name="crisis_correlation" value=".5" min="0" max="1" step=".05" required></label>
+        <label>Liquidity fraction<input type="number" name="liquidity_fraction" value=".5" min=".05" max="1" step=".05" required></label>
+        <label>Regime<select name="regime"><option value="all">All</option><option value="low_vol">Low volatility</option><option value="medium_vol">Normal volatility</option><option value="high_vol">High volatility</option></select></label>
+        <label>Target drawdown<input type="number" name="target_drawdown" value=".20" min=".01" max=".9" step=".01" required></label>
+        <label>Required breach fraction<input type="number" name="breach_probability" value=".5" min=".05" max="1" step=".05" required></label>
+      </div>
+      <p class="research-muted">Scenario fan uses fixed-weight hypothetical portfolios; reverse stress searches a finite shock grid, not a prediction.</p>
+      <button class="primary-button" type="submit" value="scenario">Generate scenarios</button>
+      <button class="secondary-button" type="submit" value="reverse">Find reverse stress threshold</button>
+    </form>
+  </section>
+  <section class="panel" id="executionPanel" role="tabpanel" aria-labelledby="executionTab" hidden>
+    <div class="panel-heading"><h2>Execution and strategy robustness</h2><span>Next-bar fills · cash ledger</span></div>
+    <form id="executionForm">
+      <div class="research-grid">
+        <label>Fee (bps)<input type="number" name="fee_bps" value="1" min="0" max="100" step=".1" required></label>
+        <label>Spread (bps)<input type="number" name="spread_bps" value="2" min="0" max="200" step=".1" required></label>
+        <label>Slippage (bps)<input type="number" name="slippage_bps" value="2" min="0" max="200" step=".1" required></label>
+        <label>Maximum volume participation<input type="number" name="max_participation" value=".1" min=".001" max="1" step=".001" required></label>
+      </div>
+      <p class="research-muted">Uses OHLCV only. Compares SMA candidates on training windows; evaluates forward folds and reports fixed-strategy held-out results. No trading connection.</p>
+      <button class="primary-button" type="submit">Run execution research</button>
+    </form>
+  </section>
+  <section class="panel" id="reportsPanel" role="tabpanel" aria-labelledby="reportsTab" hidden>
+    <div class="panel-heading"><h2>Session reports</h2><span>Export reproducible JSON</span></div>
+    <p class="research-muted">Serverless mode has no durable storage. Download any report to keep its dataset fingerprint, split, parameters and metrics. Reports are retained in this tab until it is closed or reloaded.</p>
+    <div id="researchHistory" class="research-results"></div>
+  </section>
+  <section class="panel" aria-label="Research output">
+    <div class="panel-heading"><h2>Research output</h2><span id="researchStatus" role="status" aria-live="polite">Choose a tool to start</span></div>
+    <canvas id="researchChart" aria-label="Scenario equity quantile fan" role="img" hidden></canvas>
+    <div id="researchOutput" class="research-results"></div>
+    <button class="secondary-button" type="button" id="downloadResearch" disabled>Download report JSON</button>
+  </section>
+  <footer class="research-muted">CPU research workspace · Synthetic data does not predict investment returns.</footer>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

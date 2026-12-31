@@ -23,8 +23,13 @@ from typing import Any, Iterable, Literal, Optional, Sequence, Union
 
 import numpy as np
 import pandas as pd
-import torch
-from torch.utils.data import Dataset
+
+try:
+    import torch
+    from torch.utils.data import Dataset
+except ImportError:  # Statistical/hosted workflows do not depend on torch.
+    torch = None  # type: ignore[assignment]
+    Dataset = object  # type: ignore[assignment,misc]
 
 ScalingMethod = Literal["standard", "robust", "minmax"]
 
@@ -225,7 +230,7 @@ class FinancialFeatureScaler:
             raise RuntimeError("FinancialFeatureScaler must be fitted before use.")
 
 
-class TimeSeriesWindowDataset(Dataset[torch.Tensor]):
+class TimeSeriesWindowDataset(Dataset):
     """Torch dataset wrapping sliding windows with shape ``(T, F)``.
 
     The dataset owns a contiguous float32 copy so DataLoader workers do not pay
@@ -233,6 +238,8 @@ class TimeSeriesWindowDataset(Dataset[torch.Tensor]):
     """
 
     def __init__(self, windows: Union[np.ndarray, torch.Tensor]) -> None:
+        if torch is None:
+            raise ImportError("Install synthmarket[neural] for neural training.")
         if isinstance(windows, np.ndarray):
             tensor = torch.from_numpy(np.ascontiguousarray(windows, dtype=np.float32))
         else:

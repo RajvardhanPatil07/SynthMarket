@@ -34,9 +34,11 @@ class StylizedFactsEvaluator:
         synthetic_ohlcv: pd.DataFrame,
         max_lag: int = 20,
         rolling_window: int = 21,
+        training_ohlcv: Optional[pd.DataFrame] = None,
     ) -> None:
         self.real_ohlcv = clean_ohlcv(real_ohlcv)
         self.synthetic_ohlcv = clean_ohlcv(synthetic_ohlcv)
+        self.training_ohlcv = clean_ohlcv(training_ohlcv) if training_ohlcv is not None else None
         self.max_lag = max_lag
         self.rolling_window = rolling_window
         if max_lag <= 0:
@@ -50,7 +52,11 @@ class StylizedFactsEvaluator:
 
         real_values = real_returns.to_numpy(dtype=float)
         synthetic_values = synthetic_returns.to_numpy(dtype=float)
-        if len(real_values) < self.max_lag + 2 or len(synthetic_values) < self.max_lag + 2:
+        min_returns = max(self.max_lag + 2, self.rolling_window)
+        if not all(
+            max((len(group) for group in _groups(series)), default=0) >= min_returns
+            for series in (real_returns, synthetic_returns)
+        ):
             raise ValueError("Not enough returns to evaluate stylized facts.")
 
         real_acf = _average_grouped_acf(real_returns, self.max_lag)
@@ -60,11 +66,9 @@ class StylizedFactsEvaluator:
 
         real_rolling_vol = _rolling_volatility(real_returns, self.rolling_window)
         synthetic_rolling_vol = _rolling_volatility(synthetic_returns, self.rolling_window)
-        memorization = nearest_neighbor_memorization(
-            real_returns,
-            synthetic_returns,
-            window_size=min(20, max(3, self.max_lag)),
-        )
+        training_returns = _log_returns(self.training_ohlcv) if self.training_ohlcv is not None else real_returns
+        window_size = min(20, max(3, self.max_lag))
+        memorization = nearest_neighbor_memorization(training_returns, synthetic_returns, window_size=window_size)
 
         ks_result = stats.ks_2samp(real_values, synthetic_values)
         metrics: dict[str, Any] = {
@@ -79,12 +83,12 @@ class StylizedFactsEvaluator:
             "return_acf_mse": float(np.mean((real_acf - synthetic_acf) ** 2)),
             "squared_return_acf_mse": float(np.mean((real_squared_acf - synthetic_squared_acf) ** 2)),
             "ljung_box_returns": {
-                "real": _ljung_box(real_values, self.max_lag),
-                "synthetic": _ljung_box(synthetic_values, self.max_lag),
+                "real": _grouped_ljung_box(real_returns, self.max_lag),
+                "synthetic": _grouped_ljung_box(synthetic_returns, self.max_lag),
             },
             "ljung_box_squared_returns": {
-                "real": _ljung_box(real_values**2, self.max_lag),
-                "synthetic": _ljung_box(synthetic_values**2, self.max_lag),
+                "real": _grouped_ljung_box(real_returns.pow(2), self.max_lag),
+                "synthetic": _grouped_ljung_box(synthetic_returns.pow(2), self.max_lag),
             },
             "rolling_volatility": {
                 "real_mean": float(np.nanmean(real_rolling_vol)),
@@ -92,7 +96,12 @@ class StylizedFactsEvaluator:
                 "wasserstein_distance": float(stats.wasserstein_distance(real_rolling_vol, synthetic_rolling_vol)),
             },
             "memorization": memorization,
+            "memorization_reference": "training" if self.training_ohlcv is not None else "comparison_series",
         }
+        if self.training_ohlcv is not None:
+            metrics["heldout_neighbor_distance"] = nearest_neighbor_memorization(
+                real_returns, synthetic_returns, window_size=window_size
+            )
         status, warnings = _quality_gate(metrics)
         return EvaluationReport(status=status, metrics=metrics, warnings=warnings)
 
@@ -235,11 +244,12 @@ def _log_returns(ohlcv: pd.DataFrame) -> pd.Series:
 
 
 def _summary_stats(values: np.ndarray) -> dict[str, float]:
+    constant = float(np.std(values)) <= 1e-15
     return {
         "mean": float(np.mean(values)),
         "std": float(np.std(values, ddof=1)),
-        "skew": float(stats.skew(values, bias=False)),
-        "kurtosis": float(stats.kurtosis(values, fisher=True, bias=False)),
+        "skew": 0.0 if constant else float(stats.skew(values, bias=False)),
+        "kurtosis": 0.0 if constant else float(stats.kurtosis(values, fisher=True, bias=False)),
     }
 
 
@@ -247,16 +257,17 @@ def _quantiles(values: np.ndarray) -> dict[str, float]:
     return {str(q): float(np.quantile(values, q)) for q in (0.01, 0.05, 0.5, 0.95, 0.99)}
 
 
-def _average_grouped_acf(series: pd.Series, max_lag: int) -> np.ndarray:
+def _groups(series: pd.Series) -> list[pd.Series]:
     if isinstance(series.index, pd.MultiIndex):
-        acfs = [
-            _acf(group.to_numpy(dtype=float), max_lag)
-            for _, group in series.groupby(level=0)
-            if len(group) > max_lag
-        ]
-        if acfs:
-            return np.nanmean(np.vstack(acfs), axis=0)
-    return _acf(series.to_numpy(dtype=float), max_lag)
+        return [group for _, group in series.groupby(level=0)]
+    return [series]
+
+
+def _average_grouped_acf(series: pd.Series, max_lag: int) -> np.ndarray:
+    acfs = [_acf(group.to_numpy(dtype=float), max_lag) for group in _groups(series) if len(group) > max_lag]
+    if not acfs:
+        raise ValueError("No individual return path is long enough for the requested ACF lags.")
+    return np.mean(np.vstack(acfs), axis=0)
 
 
 def _acf(values: np.ndarray, max_lag: int) -> np.ndarray:
@@ -281,6 +292,15 @@ def _ljung_box(values: np.ndarray, lags: int) -> dict[str, float]:
     valid_lags = np.arange(1, len(acf) + 1)
     statistic = n * (n + 2) * np.nansum((acf**2) / np.maximum(n - valid_lags, 1))
     return {"statistic": float(statistic), "pvalue": float(stats.chi2.sf(statistic, len(valid_lags)))}
+
+
+def _grouped_ljung_box(series: pd.Series, lags: int) -> dict[str, float]:
+    """Aggregate per-path Ljung–Box statistics; never join independent paths."""
+    checks = [_ljung_box(group.to_numpy(dtype=float), lags) for group in _groups(series) if len(group) > lags]
+    if not checks:
+        raise ValueError("No individual return path is long enough for the Ljung–Box diagnostic.")
+    statistic = sum(check["statistic"] for check in checks)
+    return {"statistic": float(statistic), "pvalue": float(stats.chi2.sf(statistic, lags * len(checks)))}
 
 
 def _rolling_volatility(returns: pd.Series, window: int) -> np.ndarray:
