@@ -497,8 +497,9 @@ class RegimeSwitchingModel:
         standardized = centered / np.where(scale > 1e-15, scale, 1.0)
         magnitude = np.sqrt(np.mean(standardized**2, axis=-1))
         thresholds = np.unique(np.quantile(magnitude, np.arange(1, self.n_regimes) / self.n_regimes))
-        labels = np.searchsorted(thresholds, magnitude, side="right")
-        _, labels = np.unique(labels, return_inverse=True)
+        raw_labels = np.searchsorted(thresholds, magnitude, side="right")
+        _, inverse_labels = np.unique(np.asarray(raw_labels), return_inverse=True)
+        labels = np.asarray(inverse_labels, dtype=np.intp).reshape(-1)
         states = int(labels.max()) + 1
         sequence_labels = labels.reshape(array.shape[:2])
         counts = np.zeros((states, states), dtype=float)
