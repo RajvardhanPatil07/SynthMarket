@@ -813,12 +813,14 @@ form.addEventListener("submit", async (event) => {
 });
 
 async function bootstrap() {
+  runButton.disabled = true;
   try {
     await loadStrategyTemplates();
-    await loadWorkspace();
+    await loadWorkspace().catch(() => setMessage("Saved runs are unavailable. Reload to retry."));
     const health = await fetch("/api/health");
     healthDot.classList.toggle("online", health.ok);
     const latest = await fetch("/api/latest");
+    if (!latest.ok) throw new Error("Could not restore the latest job");
     const payload = await latest.json();
     if (payload.job) {
       activeJobId = payload.job.job_id;
@@ -826,12 +828,15 @@ async function bootstrap() {
       if (["queued", "running"].includes(payload.job.status)) {
         setBusy(true);
         startPolling();
+        return;
       }
     } else {
       drawAllEmpty();
     }
-  } catch {
+    setBusy(false);
+  } catch (error) {
     healthDot.classList.remove("online");
+    setMessage(`Local workspace unavailable. Reload to retry. ${error.message}`);
   }
 }
 
@@ -1093,6 +1098,7 @@ function renderWarnings(warnings) {
 
 async function loadStrategyTemplates() {
   const response = await fetch("/api/strategies/templates");
+  if (!response.ok) throw new Error("Could not load strategy templates");
   const payload = await response.json();
   strategyTemplates = payload.templates || [];
   strategyTemplate.innerHTML = strategyTemplates
@@ -1221,6 +1227,7 @@ async function saveCurrentStrategy() {
 
 async function loadWorkspace() {
   const [runsResponse, strategiesResponse] = await Promise.all([fetch("/api/runs"), fetch("/api/strategies")]);
+  if (!runsResponse.ok || !strategiesResponse.ok) throw new Error("Could not load saved work");
   const runsPayload = await runsResponse.json();
   const strategiesPayload = await strategiesResponse.json();
   savedRuns = runsPayload.runs || [];
