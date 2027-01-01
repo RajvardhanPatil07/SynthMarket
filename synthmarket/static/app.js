@@ -500,13 +500,32 @@ function setupResearchWorkspace() {
     }
     runningView=view;errors.delete(view);
     syncRunButtons(); updateResult();
-    try{
-      const response=await fetch(`/api/research/${tool}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-      const result=await response.json();
-      if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:(result.error||"Request rejected"));
-      reportInputs.set(result,submitted);latest.set(view,result);history.unshift(result);if(history.length>12)history.pop();refreshHistory();
-    }catch(error){errors.set(view,`Research failed: ${error.message}`);}
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 65000);
+    try {
+      const response = await fetch(`/api/research/${tool}`, {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(payload), signal: controller.signal,
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message = typeof result?.detail === "string" ? result.detail : result?.error;
+        throw new Error(message || `Server returned ${response.status}. Check inputs and retry.`);
+      }
+      if (result?.tool !== tool || !result.dataset || !result.result || !result.experiment) {
+        throw new Error("Incomplete research response. Retry the experiment.");
+      }
+      reportInputs.set(result,submitted);
+      latest.set(view,result);
+      history.unshift(result);
+      if (history.length > 12) history.pop();
+      refreshHistory();
+    } catch (error) {
+      const reason = controller.signal.aborted ? "Request timed out. Try fewer paths." : error.message;
+      errors.set(view, `Research failed: ${reason}`);
+    }
     finally{
+      clearTimeout(timer);
       runningView=null; syncRunButtons(); updateResult();
       if(activeView===view && matchMedia("(max-width: 850px)").matches) {
         $("resultsPanel").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
