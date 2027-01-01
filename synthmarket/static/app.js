@@ -133,7 +133,9 @@ function setupResearchWorkspace() {
   });
   function modelCount() {
     const count = document.querySelectorAll("#arenaForm input[name=models]:checked").length;
-    $("modelCount").textContent = `${count} / 4 selected`;
+    $("modelCount").textContent = count < 1 || count > 4
+      ? `${count} selected · Choose 1–4`
+      : `${count} / 4 selected`;
     $("modelCount").style.color = count < 1 || count > 4 ? "var(--color-negative)" : "";
     if(count >= 1 && count <= 4 && errors.get("arenaPanel") === "Choose one to four models") { errors.delete("arenaPanel"); if(activeView === "arenaPanel") updateResult(); }
   }
@@ -492,7 +494,9 @@ function setupResearchWorkspace() {
     const view=toolView(tool);
     if(tool==="benchmark"){
       payload.models=values.getAll("models");
-      if(!payload.models.length||payload.models.length>4){errors.set(view,"Choose one to four models");setStatus(errors.get(view),"error");return;}
+      if(!payload.models.length||payload.models.length>4){errors.set(view,"Choose one to four models");setStatus(errors.get(view),"error");
+        form.querySelector("[name=models]").focus();
+        return;}
     }
     runningView=view;errors.delete(view);
     syncRunButtons(); updateResult();
