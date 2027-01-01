@@ -1543,6 +1543,9 @@ table { font-variant-numeric: tabular-nums; }
 .runtime-card small { margin-left: 8px; }
 .runtime-indicator, .local-tabs .tab-button::after { display: none; }
 .nav-source { margin-left: auto; }
+.local-terminal .market-strip, .local-terminal .metric-card { border: 0; border-radius: 0; background: var(--color-surface-2); }
+.local-terminal .local-tabs { gap: 4px; padding-block: 8px; }
+.local-terminal .content-grid > .panel { box-shadow: none; }
 @media(max-width:1150px) {
   .mast { flex-wrap: wrap; padding-top: 16px; gap: 8px; }
   .terminal-tabs { order: 3; width: 100%; padding: 4px 4px 12px; }
