@@ -1615,3 +1615,15 @@ table { font-variant-numeric: tabular-nums; }
   .utilities .env-label { max-width: 56px; }
   .config-panel .panel-heading h2 { font-size: 16px; }
 }
+
+/* Preserve row context when fidelity columns scroll on narrow screens. */
+.result-table-wrap tbody th[scope=row] {
+  position: sticky;
+  left: 0;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-weight: 500;
+  min-width: 104px;
+  border-right: var(--rule);
+}
+.result-table-wrap:focus-visible { outline: 2px solid var(--color-focus-outer); outline-offset: 2px; }

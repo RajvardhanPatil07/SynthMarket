@@ -205,7 +205,13 @@ function setupResearchWorkspace() {
     const t = el("table"), thead = el("thead"), tr = el("tr"), tbody = el("tbody");
     headers.forEach((value) => { const th = el("th", value); th.scope = "col"; tr.append(th); });
     thead.append(tr); t.append(thead);
-    rows.forEach((row) => { const entry = el("tr"); row.forEach((value) => entry.append(el("td", display(value)))); tbody.append(entry); });
+    rows.forEach(([key,...values]) => {
+      const entry = el("tr"), heading = el("th", display(key));
+      heading.scope = "row";
+      entry.append(heading);
+      values.forEach(value => entry.append(el("td", display(value))));
+      tbody.append(entry);
+    });
     t.append(tbody); wrapper.append(t); return wrapper;
   }
   function summary(items) {
