@@ -732,6 +732,7 @@ tabButtons.forEach((button, index) => {
     const nextButton = tabButtons[nextIndex];
     setActiveTab(nextButton.dataset.tabTarget);
     nextButton.focus({ preventScroll: true });
+    nextButton.scrollIntoView({block:"nearest", inline:"nearest"});
   });
 });
 
@@ -769,6 +770,15 @@ builderDropZone.addEventListener("drop", (event) => {
     renderStrategyTemplate(templateId);
   }
 });
+
+// Native validation runs before submit, including controls in inactive tabs.
+form.addEventListener("invalid", event => {
+  const panel = event.target.closest(".tab-panel");
+  if (!panel || form.querySelector(":invalid") !== event.target) return;
+  setActiveTab(panel.id);
+  const label = event.target.labels?.[0]?.querySelector("span")?.textContent || event.target.name;
+  setMessage(`${label}: ${event.target.validationMessage}`);
+}, true);
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
