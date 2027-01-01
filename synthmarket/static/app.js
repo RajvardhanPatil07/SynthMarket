@@ -54,10 +54,11 @@ function setupResearchWorkspace() {
     });
     $("labGrid").dataset.view = activeView;
     const view = views[activeView];
-    $("researchTitle").textContent = view.title; $("breadcrumb").textContent = view.title;
+    $("researchTitle").textContent = view.title;
     $("researchDescription").textContent = view.description; $("resultTitle").textContent = view.output;
     $("resultSubtitle").textContent = view.subtitle;
     updateResult();
+    if (userInitiated) tab.scrollIntoView({block:"nearest",inline:"nearest"});
     if (userInitiated) window.scrollTo({top: 0, behavior: "instant"});
   }
   tabs.forEach((tab, index) => {
@@ -387,7 +388,7 @@ function setupResearchWorkspace() {
     }catch(error){errors.set(view,`Research failed: ${error.message}`);}
     finally{
       runningView=null;buttons.forEach(button=>button.disabled=false);updateResult();
-      if(activeView===view && matchMedia("(max-width: 685px)").matches) {
+      if(activeView===view && matchMedia("(max-width: 850px)").matches) {
         $("resultsPanel").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
       }
     }
@@ -397,9 +398,6 @@ function setupResearchWorkspace() {
   });
   $("downloadResearch").addEventListener("click",()=>{if(report)download(report);});
   window.addEventListener("resize",drawChart);
-  const orientation=window.matchMedia("(max-width: 960px)");
-  function setOrientation(){document.querySelector(".research-tabs").setAttribute("aria-orientation",orientation.matches?"horizontal":"vertical");}
-  orientation.addEventListener("change",setOrientation);setOrientation();
   modelCount();refreshHistory();theme(initial);activate(tabs[0]);
 }
 if (document.getElementById("researchWorkspace")) {

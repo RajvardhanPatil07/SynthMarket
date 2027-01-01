@@ -6,43 +6,34 @@
   <meta name="description" content="Synthetic market research, model fidelity, scenario analysis and systematic strategy stress testing.">
   <link rel="icon" href="/static/assets/brand.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/styles.css">
-  <title>SynthMarket · Quant Research Lab</title>
+  <title>SynthMarket Atlas · Quant Research Lab</title>
 </head>
 <body>
 <a class="skip-link" href="#research-main">Skip to workspace</a>
 <main class="research-shell terminal-shell" id="researchWorkspace">
-  <aside class="terminal-nav">
-    <a class="terminal-brand" href="/research"><img src="/static/assets/brand.svg" alt=""><span>SynthMarket<small>Quant Research Lab</small></span></a>
-    <div class="nav-group-label">Workspace</div>
-    <nav class="terminal-tabs research-tabs tabs" role="tablist" aria-label="Research workflows" aria-orientation="vertical">
+  <header class="mast">
+    <a class="terminal-brand" href="/research"><img src="/static/assets/brand.svg" alt=""><span>SynthMarket<small>Atlas</small></span></a>
+    <nav class="terminal-tabs research-tabs tabs" role="tablist" aria-label="Research workflows" aria-orientation="horizontal">
       <button type="button" class="tab-button active" role="tab" id="arenaTab" aria-selected="true" aria-controls="arenaPanel" data-research-tab="arenaPanel" tabindex="0"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#flask"></use></svg><span>Model Arena</span></button><button type="button" class="tab-button" role="tab" id="scenarioTab" aria-selected="false" aria-controls="scenarioPanel" data-research-tab="scenarioPanel" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#chart-arcs"></use></svg><span>Scenario Studio</span></button><button type="button" class="tab-button" role="tab" id="executionTab" aria-selected="false" aria-controls="executionPanel" data-research-tab="executionPanel" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#activity"></use></svg><span>Strategy Stress Test</span></button><button type="button" class="tab-button" role="tab" id="reportsTab" aria-selected="false" aria-controls="reportsPanel" data-research-tab="reportsPanel" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#file-analytics"></use></svg><span>Experiment Reports</span></button>
     </nav>
-    <div class="nav-footer">
-      <div class="runtime-card"><span class="runtime-indicator"></span><div><strong>Statistical engine</strong><small>CPU · On-demand compute</small></div></div>
-      <a class="nav-source" href="https://github.com/RajvardhanPatil07/SynthMarket" target="_blank" rel="noopener noreferrer"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#code"></use></svg><span>Source &amp; documentation</span></a>
-      <p>Research only. No live orders.</p>
-    </div>
-  </aside>
+    <div class="utilities"><span class="env-label">CPU workspace</span><button type="button" id="researchTheme" class="icon-button theme-button" aria-label="Toggle color theme">Dark</button></div>
+  </header>
   <div class="terminal-content" id="research-main">
-    <header class="terminal-topbar">
-      <div class="breadcrumbs">Research workspace <svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#chevron-right"></use></svg> <span id="breadcrumb">Model Arena</span></div>
-      <div class="topbar-actions"><span class="env-label"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#cpu"></use></svg> CPU workspace</span><button type="button" id="researchTheme" class="icon-button theme-button" aria-label="Toggle color theme">Dark</button></div>
-    </header>
     <div class="terminal-body">
       <section class="page-intro">
-        <div><h1 id="researchTitle">Model Arena</h1><p id="researchDescription">Compare statistical generators against the same untouched test set.</p></div>
-        <div class="session-label"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#database"></use></svg> <span>Session research<small>Results stay in this browser tab</small></span></div>
-      </section>
-      <section class="dataset-strip" aria-label="Dataset and reproducibility">
-        <div class="dataset-source"><span class="dataset-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#database"></use></svg></span><div><span class="field-caption">Dataset</span><strong id="dataStatus" role="status">Simulated demo selected</strong><small id="dataMeta">420 observations · OHLCV · synthetic fixture</small></div></div>
-        <div class="dataset-controls"><label class="seed-control">Random seed<input type="number" id="researchSeed" value="42" min="0" max="4294967294" step="1"></label>
-          <label class="upload-button secondary-button"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#upload"></use></svg> <span>Upload CSV</span><input type="file" id="researchCsv" accept=".csv,text/csv" aria-label="Upload research CSV"></label>
+        <div><h1 id="researchTitle">Model Arena</h1><p id="researchDescription"></p></div>
+        <a class="setup-jump" href="#settings">Setup ↓</a>
+        <div class="dataset-controls"><label class="upload-button secondary-button"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#upload"></use></svg> <span>Upload CSV</span><input type="file" id="researchCsv" accept=".csv,text/csv" aria-label="Upload research CSV"></label>
           <button type="button" id="resetDataset" class="secondary-button">Use demo</button>
         </div>
+        </section>
+      <section class="dataset-strip" aria-label="Dataset and reproducibility">
+        <div class="dataset-source"><span class="dataset-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#database"></use></svg></span><div><span class="field-caption">Dataset</span><strong id="dataStatus" role="status">Simulated demo selected</strong><small id="dataMeta">420 observations · OHLCV · synthetic fixture</small></div></div>
         <details class="dataset-help"><summary>Dataset requirements &amp; privacy</summary><p>160–2000 observations, dated aligned close columns (up to six assets) or Date, Open, High, Low, Close, Volume for execution. Maximum 512 KB. Data is sent with each research request; the server does not persist it. Avoid sensitive datasets on shared deployments.</p></details>
       </section>
       <div class="lab-grid" id="labGrid" data-view="arenaPanel">
-        <div class="lab-settings">
+        <div class="lab-settings" id="settings">
+          <label class="seed-control">Random seed<input type="number" id="researchSeed" value="42" min="0" max="4294967294" step="1"></label>
           <section class="panel config-panel" id="arenaPanel" role="tabpanel" aria-labelledby="arenaTab">
             <div class="panel-heading"><div><h2>Experiment setup</h2><p>Choose the models to compare.</p></div><span class="panel-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#adjustments"></use></svg></span></div>
             <form id="arenaForm">
@@ -93,8 +84,9 @@
         <section class="panel result-panel" id="resultsPanel" aria-label="Research output" aria-busy="false">
           <div class="panel-heading result-heading"><div><h2 id="resultTitle">Research output</h2><p id="resultSubtitle">Compare on unseen data before making a model choice.</p></div><div class="result-actions"><span id="researchStatus" class="run-status" role="status" data-state="idle">Ready to run</span><button class="secondary-button export-button" type="button" id="downloadResearch" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#download"></use></svg> <span>Export JSON</span></button></div></div>
           <div id="researchEmpty" class="research-empty">
-            <div class="empty-top"><div><span class="chart-kicker">DATASET PREVIEW</span><h3 id="emptyTitle">Simulated market fixture</h3><p id="emptyDescription">Deterministic demo close series, rebased to 100. No real market data.</p></div><span class="quiet-chip" id="datasetTag">420 bars</span></div>
-            <div id="fixtureChart" class="fixture-chart"><svg role="img" aria-label="Simulated close series. Vertical markers show training, validation and held-out test boundaries." viewBox="0 0 780 258"><use href="/static/assets/demo-fixture.svg#fixture"></use></svg></div>
+            <div class="empty-top"><div><h3 id="emptyTitle">Simulated market fixture</h3><p id="emptyDescription">Deterministic demo close series, rebased to 100. No real market data.</p></div><span class="quiet-chip" id="datasetTag">420 bars</span></div>
+            <div id="fixtureChart" class="fixture-chart">
+<svg role="img" aria-label="Simulated close series. Vertical markers show training, validation and held-out test boundaries." viewBox="0 0 780 258"><use href="/static/assets/demo-fixture.svg#fixture"></use></svg></div>
             <div id="methodGraphic" class="method-graphic"></div>
             <div class="empty-footer"><span class="empty-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#flask"></use></svg></span><div><strong id="emptyAction">Run a benchmark to compare model fidelity</strong><p id="emptyDetail">The output will include held-out distribution errors, tail risk, volatility clustering and cross-asset dependence.</p></div></div>
           </div>
@@ -105,7 +97,12 @@
           <div id="researchDetails" class="research-details" hidden></div>
         </section>
       </div>
-      <footer class="terminal-footer"><span>Reproducible simulation · Synthetic data does not predict investment returns.</span><span>Quant Research Lab / v0.3</span></footer>
+      <footer class="terminal-footer"><div class="nav-footer">
+      <div class="runtime-card"><span class="runtime-indicator"></span><div><strong>Statistical engine</strong><small>CPU · On-demand compute</small></div></div>
+      <a class="nav-source" href="https://github.com/RajvardhanPatil07/SynthMarket" target="_blank" rel="noopener noreferrer"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#code"></use></svg><span>Source &amp; documentation</span></a>
+      <p>Research only. No live orders.</p>
+    </div>
+  <span>Session research · Results stay in this browser tab</span><span>Reproducible simulation · Synthetic data does not predict investment returns.</span><span>Quant Research Lab / v0.3</span></footer>
     </div>
   </div>
 </main>
