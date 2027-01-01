@@ -242,12 +242,16 @@ function setupResearchWorkspace() {
       cursor = to;
       paintFixture();
     }));
-    price.addEventListener("pointermove", event => {
+    function inspectPrice(event) {
       const fraction = (event.clientX - price.getBoundingClientRect().left - 17) / (price.clientWidth - 63);
       cursor = Math.max(from, Math.min(to, Math.round(from + (to - from) * fraction)));
       paintFixture();
+    }
+    price.addEventListener("pointermove", inspectPrice);
+    price.addEventListener("pointerdown", inspectPrice);
+    price.addEventListener("pointerleave", event => {
+      if (event.pointerType !== "touch") { cursor = to; paintFixture(); }
     });
-    price.addEventListener("pointerleave", () => { cursor = to; paintFixture(); });
     price.addEventListener("keydown", event => {
       const targets = {ArrowLeft:cursor-1, ArrowRight:cursor+1, PageDown:cursor-10, PageUp:cursor+10, Home:from, End:to};
       if (!(event.key in targets)) return;
@@ -486,17 +490,34 @@ function setupResearchWorkspace() {
       }
       chartGeometry={kind};
     }
-    $("chartReadout").textContent=selectedPoint!==null&&chartPoints[selectedPoint]?`${chartPoints[selectedPoint].label}: ${chartPoints[selectedPoint].read}`:"Hover or use ← → to inspect";
+    $("chartReadout").textContent=selectedPoint!==null&&chartPoints[selectedPoint]?`${chartPoints[selectedPoint].label}: ${chartPoints[selectedPoint].read}`:"Tap or use ← → to inspect";
   }
-  canvas.addEventListener("pointermove",e=>{
+  function inspectResult(e) {
     if(!chartPoints.length||!chartGeometry)return;const rect=canvas.getBoundingClientRect();
     const position=chartGeometry.kind==="bars"?e.clientY-rect.top:e.clientX-rect.left;
     const key=chartGeometry.kind==="bars"?"py":"px";
     let closest=0;chartPoints.forEach((p,i)=>{if(Math.abs(p[key]-position)<Math.abs(chartPoints[closest][key]-position))closest=i;});
     if(selectedPoint!==closest){selectedPoint=closest;drawChart();}
+  }
+  canvas.addEventListener("pointermove", inspectResult);
+  canvas.addEventListener("pointerdown", inspectResult);
+  canvas.addEventListener("pointerleave", event => {
+    if (event.pointerType !== "touch") { selectedPoint = null; drawChart(); }
   });
-  canvas.addEventListener("pointerleave",()=>{selectedPoint=null;drawChart();});
-  canvas.addEventListener("keydown",event=>{if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)||!chartPoints.length)return;event.preventDefault();const change=["ArrowLeft","ArrowUp"].includes(event.key)?-1:1;selectedPoint=Math.max(0,Math.min(chartPoints.length-1,selectedPoint===null?0:selectedPoint+change));drawChart();});
+  canvas.addEventListener("keydown", event => {
+    if (!chartPoints.length) return;
+    const last = chartPoints.length - 1;
+    const previous = selectedPoint === null ? last : Math.max(0, selectedPoint - 1);
+    const next = selectedPoint === null ? 0 : Math.min(last, selectedPoint + 1);
+    const positions = {
+      ArrowLeft: previous, ArrowUp: previous, ArrowRight: next, ArrowDown: next,
+      Home: 0, End: last, Escape: null,
+    };
+    if (!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    selectedPoint = positions[event.key];
+    drawChart();
+  });
   async function run(tool,form) {
     if(runningView || readingFile)return;
     if(!$("researchSeed").reportValidity())return;
