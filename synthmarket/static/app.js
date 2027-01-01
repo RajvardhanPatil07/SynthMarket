@@ -91,20 +91,45 @@ function setupResearchWorkspace() {
     if (!report && !runningView) showEmpty();
     refreshReportContext();
   }
+  let readingFile = false;
+  function syncRunButtons() {
+    document.querySelectorAll("form button[type=submit]").forEach(button => {
+      button.disabled = readingFile || runningView !== null;
+    });
+  }
   $("researchCsv").addEventListener("change", async () => {
-    const file = $("researchCsv").files[0], sequence = ++fileRequest;
+    const file = $("researchCsv").files[0];
     if (!file) return;
-    if (file.size > 512000) {
-      $("researchCsv").value = ""; csv = null; datasetStatus("File too large; using demo"); return;
-    }
+    const sequence = ++fileRequest;
+    readingFile = true;
+    syncRunButtons();
+    $("dataStatus").textContent = "Reading CSV…";
     try {
+      if (file.size > 512000) throw new Error("File exceeds 512 KB");
       const content = await file.text();
       if (sequence !== fileRequest) return;
-      csv = content; datasetStatus(file.name, true);
-    } catch (_) { if (sequence === fileRequest) { csv = null; datasetStatus("Could not read file; using demo"); } }
+      if (!content.trim()) throw new Error("CSV is empty");
+      csv = content;
+      datasetStatus(file.name, true);
+    } catch (error) {
+      if (sequence !== fileRequest) return;
+      $("researchCsv").value = "";
+      csv = null;
+      datasetStatus((error.message || "Cannot read CSV") + ". Demo selected.");
+    } finally {
+      if (sequence === fileRequest) {
+        readingFile = false;
+        syncRunButtons();
+      }
+    }
   });
   $("resetDataset").addEventListener("click", () => {
-    fileRequest++; csv = null; $("researchCsv").value = ""; datasetStatus("Simulated demo selected");
+    fileRequest++;
+    readingFile = false;
+    syncRunButtons();
+    csv = null;
+    $("researchCsv").value = "";
+    datasetStatus("Simulated demo selected");
   });
   function modelCount() {
     const count = document.querySelectorAll("#arenaForm input[name=models]:checked").length;
@@ -460,7 +485,7 @@ function setupResearchWorkspace() {
   canvas.addEventListener("pointerleave",()=>{selectedPoint=null;drawChart();});
   canvas.addEventListener("keydown",event=>{if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)||!chartPoints.length)return;event.preventDefault();const change=["ArrowLeft","ArrowUp"].includes(event.key)?-1:1;selectedPoint=Math.max(0,Math.min(chartPoints.length-1,selectedPoint===null?0:selectedPoint+change));drawChart();});
   async function run(tool,form) {
-    if(runningView)return;
+    if(runningView || readingFile)return;
     if(!$("researchSeed").reportValidity())return;
     const submitted=inputSnapshot(form), values=new FormData(form),payload={csv,seed:Number($("researchSeed").value)};
     for(const [key,value] of values){if(key==="models")continue;payload[key]=form.elements[key].type==="number"?Number(value):value;}
@@ -470,7 +495,7 @@ function setupResearchWorkspace() {
       if(!payload.models.length||payload.models.length>4){errors.set(view,"Choose one to four models");setStatus(errors.get(view),"error");return;}
     }
     runningView=view;errors.delete(view);
-    const buttons=document.querySelectorAll("form button[type=submit]");buttons.forEach(button=>button.disabled=true);updateResult();
+    syncRunButtons(); updateResult();
     try{
       const response=await fetch(`/api/research/${tool}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
       const result=await response.json();
@@ -478,7 +503,7 @@ function setupResearchWorkspace() {
       reportInputs.set(result,submitted);latest.set(view,result);history.unshift(result);if(history.length>12)history.pop();refreshHistory();
     }catch(error){errors.set(view,`Research failed: ${error.message}`);}
     finally{
-      runningView=null;buttons.forEach(button=>button.disabled=false);updateResult();
+      runningView=null; syncRunButtons(); updateResult();
       if(activeView===view && matchMedia("(max-width: 850px)").matches) {
         $("resultsPanel").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
       }
