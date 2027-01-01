@@ -12,7 +12,7 @@ def test_health_models_and_generation() -> None:
     client = TestClient(create_app())
     health = client.get("/health")
     assert health.status_code == 200
-    assert health.json()["version"] == "0.3.0"
+    assert health.json()["version"] == "0.4.0"
 
     models = client.get("/models")
     assert models.status_code == 200

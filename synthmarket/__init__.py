@@ -27,7 +27,7 @@ from .models import (
 from .strategies import StrategySpec, list_strategy_templates, make_strategy_spec
 from .validation import OhlcValidationReport, TemporalSplit, chronological_split, validate_ohlcv
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # Keep the published imports compatible without loading PyTorch on hosted requests.
 def __getattr__(name: str):

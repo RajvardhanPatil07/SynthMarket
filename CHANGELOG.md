@@ -2,6 +2,15 @@
 
 All notable changes to SynthMarket are documented here. This project follows Keep a Changelog and Semantic Versioning.
 
+## [0.4.0] - 2027-01-02
+
+- Add validation-only rolling model selection and guarded final holdout evaluation.
+- Add raw CSV quality diagnostics and immutable local research artifacts.
+- Add weighted multi-asset risk attribution, DCC dependence and calibrated scenario bands.
+- Add causal factor validation, independent market replay, and forecast-distribution scoring.
+- Extend Atlas with six research tabs, a simulated portfolio fixture and explicit device-local report library.
+- Keep the hosted API CPU-only and stateless; external weights and native engine jobs remain local-only.
+
 ## [0.3.0] - 2026-08-19
 
 ### Added
