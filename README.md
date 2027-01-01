@@ -10,6 +10,19 @@ SynthMarket is a local-first Python library and optional API/browser service for
 
 > **Research software, not financial advice.** Synthetic data must not replace real out-of-sample validation and generated paths are not historical truth.
 
+## What’s new in v0.4: Quant Validation & Risk Lab
+
+- **Blind Model Arena:** rolling validation ranks candidate generators; a separate final evaluation reports only the selected candidate. The stateless guard checks the selection configuration, but cannot enforce a globally sealed test across repeated requests.
+- **Data Quality:** checks raw CSV schema before pandas parsing, detects duplicates, ambiguous OHLCV and gaps in an explicit civil schedule, and reports point-in-time evidence limitations.
+- **Portfolio Risk:** weighted joint stress scenarios, fee-aware rebalancing, concentration and reconciled expected-shortfall contributions.
+- **Dynamic Risk:** training-only DCC covariance and matched constant-correlation comparison, descriptive holdout coverage and empirical shock replay.
+- **Factor Lab:** predeclared causal signals, costs, validation-only selection and a separate held-out test; exploratory multiple-testing and overfitting diagnostics.
+- **Market Replay:** independent scalar reference ledger reconciliation, isolated fixtures for external engines and explicit engine status.
+- **Foundation Arena:** real statistical distribution scores; external model wrappers remain local and require pinned, licensed weights and cutoff evidence.
+- **Experiment Library:** browser-local opt-in report snapshots, JSON import/export and comparison; a checksummed immutable local filesystem store is available through Python.
+
+All newly hosted tools are bounded CPU computations. The three-asset portfolio demo and market demo are simulated fixtures, not evidence of real-market prediction. See [validation workflow](docs/blind-benchmark.md), [data and experiments](docs/data-and-experiments-v04.md), [portfolio risk](docs/portfolio-risk-v04.md), [dynamic scenarios](docs/dynamic-scenarios.md), [factor lab](docs/factor-lab.md), [market replay](docs/market-replay-v04.md), and [foundation arena](docs/foundation-arena.md).
+
 ## What's new in v0.3
 
 - Registered `block-bootstrap` and `garch` statistical baselines.
@@ -93,12 +106,12 @@ python -m pip install -e ".[api]"
 uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
-Open http://127.0.0.1:8000/ for four research tabs:
+Open http://127.0.0.1:8000/ for the Atlas research workspaces. The original four are retained and extended with the tools above:
 
 - **Model Arena:** common chronological train/validation/test partitions, fixed training-only regime thresholds, path-aware diagnostics, two seeds and real-only/synthetic-only/combined predictive utility on real holdout.
 - **Scenario Studio:** hypothetical crash, volatility, co-movement and liquidity controls; equity fan and finite-grid reverse stress search.
 - **Strategy Stress Test:** next-open fills, fee/spread/slippage, prior-volume participation, partial fills, cash/holdings ledger, forward tests, parameter sensitivity and synthetic path robustness.
-- **Experiment Reports:** dataset fingerprints, effective parameters, seed, dependency metadata and downloadable JSON. No server-side persistence in hosted mode.
+- **Experiment Reports:** dataset fingerprints, effective parameters, seed, dependency metadata, downloadable JSON, opt-in device-local saving and side-by-side comparison. No server-side persistence in hosted mode.
 
 Upload a CSV with an ascending unique `Date` column, 160–2,000 rows and up to six aligned asset close columns (positive and finite). For execution provide `Date,Open,High,Low,Close,Volume`. The built-in demo is simulated. See [Vercel deployment](docs/vercel.md) and [data catalog](docs/research-data.md).
 

@@ -5,9 +5,9 @@ This branch is deployment-ready in architecture, not a claim of a deployed or re
 ## Deploy when approved
 
 1. Import the GitHub repository into Vercel (root directory: repository root; framework: FastAPI).
-2. Pick the desired branch after reviewing the PR. Automated deployments for `feat/quant-research-workspace` and `agent/atlas-research-desk` are disabled in `vercel.json` to avoid an unsolicited preview while it is under review. Remove that branch rule when ready to deploy it, or deploy from an approved merged branch.
+2. Pick the desired branch after reviewing the PR. Automated deployments for `feat/quant-research-workspace`, `agent/atlas-research-desk`, and `agent/quant-validation-risk-lab` are disabled in `vercel.json` to avoid an unsolicited preview while it is under review. Use an explicitly approved manual source deployment of the tested commit or deploy from an approved merged branch.
 3. Leave the default dependency installation and build settings. No environment secrets or external API tokens are required for the built-in demo.
-4. After deploying, open `/`, check `/health`, run Model Arena, Scenario Studio and Strategy Stress Test, and download a JSON report. Confirm errors are handled on invalid CSV.
+4. After deploying, open `/`, check `/health`, run the new and existing workflows, and download a JSON report. Confirm errors are handled on invalid CSV.
 
 Locally verify the same entrypoint:
 

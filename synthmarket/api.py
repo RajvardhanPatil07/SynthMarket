@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from .models.registry import get_model, list_models
 from .research import STATISTICAL_MODELS, fixture_preview, run_research
 
-API_VERSION = "0.3.0"
+API_VERSION = "0.4.0"
 MAX_PATHS = 100
 MAX_HORIZON = 2520
 

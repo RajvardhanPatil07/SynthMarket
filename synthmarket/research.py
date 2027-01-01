@@ -54,6 +54,37 @@ def sample_market() -> pd.DataFrame:
     }, index=pd.bdate_range("2020-01-01", periods=n, name="Date"))
 
 
+
+def sample_portfolio() -> pd.DataFrame:
+    """Three aligned simulated assets with differing exposures and volatility."""
+    rng = np.random.default_rng(202704)
+    n = 420
+    common = rng.normal(0.0002, np.where(np.arange(n) % 100 < 25, .019, .007))
+    shocks = rng.normal(0, 1, (n, 3))
+    returns = common[:, None] * np.asarray([1.0, .4, -.15]) + shocks * np.asarray([.004, .008, .003])
+    return pd.DataFrame(
+        100 * np.exp(np.cumsum(returns, axis=0)),
+        index=sample_market().index, columns=["Equity", "Growth", "Defensive"],
+    )
+
+
+def _weights(value: Any, names: list[str]) -> list[float] | None:
+    """Explicit long-only portfolio weights. Reject unknown or ignored inputs."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, str):
+        value = value.split(",")
+    if isinstance(value, dict):
+        if set(value) != set(names):
+            raise ValueError("Supply weights for every asset exactly once.")
+        value = [value[name] for name in names]
+    if not isinstance(value, list) or len(value) != len(names):
+        raise ValueError("Provide one weight per asset in CSV column order.")
+    weights = [_number(item, "weight", 0, 1) for item in value]
+    if not np.isclose(sum(weights), 1., atol=1e-8, rtol=0):
+        raise ValueError("Portfolio weights must sum to 1.")
+    return weights
+
 def fixture_preview() -> list[tuple[str, float]]:
     """Expose exactly the demo close series, rebased to its first observation."""
     close = sample_market()["Close"]
@@ -68,6 +99,9 @@ def read_research_data(csv_text: str | None) -> tuple[pd.DataFrame, pd.DataFrame
         return frame, frame[["Close"]], "simulated demo fixture (not historical market data)"
     if len(csv_text.encode("utf-8")) > MAX_CSV_BYTES:
         raise ValueError("CSV exceeds the 512 KB workspace limit.")
+    from .data.quality import inspect_csv_quality, validate_csv_header
+
+    validate_csv_header(csv_text)
     frame = pd.read_csv(io.StringIO(csv_text), nrows=MAX_ROWS + 1)
     if not 160 <= len(frame) <= MAX_ROWS or not 2 <= len(frame.columns) <= MAX_ASSETS + 1:
         raise ValueError("Provide 160–2000 dated observations and at most six numeric columns.")
@@ -81,6 +115,9 @@ def read_research_data(csv_text: str | None) -> tuple[pd.DataFrame, pd.DataFrame
     frame.columns = [str(c).strip() for c in frame.columns]
     if frame.columns.has_duplicates or any(not c for c in frame.columns):
         raise ValueError("Column names must be unique and nonempty.")
+    quality = inspect_csv_quality(csv_text)
+    if quality["errors"]:
+        raise ValueError(" ".join(str(issue) for issue in quality["errors"]))
     frame = frame.apply(pd.to_numeric, errors="raise")
     if not np.isfinite(frame.to_numpy()).all():
         raise ValueError("All observations must be finite; align observations before upload.")
@@ -126,9 +163,48 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
     csv_text = payload.get("csv")
     if csv_text is not None and not isinstance(csv_text, str):
         raise ValueError("csv must contain text.")
-    frame, closes, source = read_research_data(csv_text)
+    demo = payload.get("demo", "market")
+    if demo not in ("market", "portfolio"):
+        raise ValueError("Unknown simulated dataset.")
+    if csv_text is not None and len(csv_text.encode("utf-8")) > MAX_CSV_BYTES:
+        raise ValueError("CSV exceeds the 512 KB workspace limit.")
     seed = _integer(payload.get("seed", 42), "seed", 0, 2**32 - 2)
     params: dict[str, Any] = {}
+    if tool == "quality":
+        from .data.quality import inspect_csv_quality
+
+        # A quality report must be able to describe malformed input without
+        # forcing it through the model parser first.
+        actual_csv = csv_text if csv_text is not None else (
+            sample_portfolio() if demo == "portfolio" else sample_market()
+        ).to_csv()
+        calendar = payload.get("calendar") or None
+        as_of = payload.get("as_of") or None
+        result = inspect_csv_quality(actual_csv, calendar=calendar, as_of=as_of)
+        from .data.versioning import DatasetManifest
+
+        fingerprint = hashlib.sha256(actual_csv.encode()).hexdigest()
+        demo_source = ("simulated three-asset portfolio fixture (not historical market data)"
+                       if demo == "portfolio" else "simulated demo fixture (not historical market data)")
+        source = "user-supplied CSV inspection; provenance unverified" if csv_text is not None else demo_source
+        if csv_text is None:
+            result["provenance"].update(source=source, adjustment="not applicable to simulated fixture",
+                                        license="original deterministic fixture")
+        dataset = DatasetManifest(
+            dataset_id="workspace-quality", version=fingerprint[:16], source=source,
+            fingerprint=fingerprint, rows=int(result.get("rows") or 0),
+            columns=tuple(str(col) for col in (result.get("columns") or [])),
+            fingerprint_schema="raw-csv-sha256-v1",
+        )
+        params = {"calendar": calendar, "as_of": as_of, "demo": demo}
+        manifest = ExperimentManifest.from_dataset(dataset, model=tool, seed=seed, parameters=params)
+        return json_ready({"tool": tool, "source": source, "dataset": dataset.to_dict(),
+                           "experiment": manifest.to_dict(), "result": result, "input_sha256": fingerprint})
+    if csv_text is None and demo == "portfolio":
+        frame = closes = sample_portfolio()
+        source = "simulated three-asset portfolio fixture (not historical market data)"
+    else:
+        frame, closes, source = read_research_data(csv_text)
     fingerprint = dataframe_fingerprint(frame)
     dataset = build_manifest(frame, dataset_id="workspace-input", version=fingerprint[:16], source=source)
     if tool == "benchmark":
@@ -146,6 +222,73 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
         )
         params = {"models": names, "seeds": [seed, seed + 1], "n_paths": n_paths,
                   "horizon": horizon, "split": result["split"]}
+    elif tool == "blind":
+        from .evaluation.blind import run_blind_benchmark
+
+        names = payload.get("models", ["block-bootstrap", "student-t-garch", "stationary-bootstrap"])
+        if (not isinstance(names, list) or not 1 <= len(names) <= 4
+                or any(not isinstance(name, str) or name not in STATISTICAL_MODELS for name in names)
+                or len(set(names)) != len(names)):
+            raise ValueError("Choose one to four distinct hosted statistical models.")
+        n_paths = _integer(payload.get("n_paths", 12), "n_paths", 5, 16)
+        horizon = _integer(payload.get("horizon", 20), "horizon", 10, 30)
+        folds = _integer(payload.get("folds", 3), "folds", 2, 3)
+        evaluate_final = payload.get("evaluate_final", True)
+        if not isinstance(evaluate_final, bool):
+            raise ValueError("evaluate_final must be boolean.")
+        expected_hash = payload.get("expected_selection_manifest_sha256")
+        expected_selected = payload.get("expected_selected")
+        if ((expected_hash is None) != (expected_selected is None)
+                or (expected_hash is not None and (not isinstance(expected_hash, str)
+                                                    or not isinstance(expected_selected, str)))):
+            raise ValueError("Supply both expected selection manifest and model, or neither.")
+        result = run_blind_benchmark(
+            closes, names, seed=seed, n_paths=n_paths, horizon=horizon, folds=folds,
+            evaluate_final=evaluate_final, expected_selection_manifest_sha256=expected_hash,
+            expected_selected=expected_selected,
+        )
+        params = {"models": names, "n_paths": n_paths, "horizon": horizon, "folds": folds,
+                  "evaluate_final": evaluate_final,
+                  "selection_manifest": result["protocol"]["selection_manifest_sha256"],
+                  "selected": result["selected"]}
+    elif tool == "portfolio":
+        from .evaluation.portfolio_risk import portfolio_risk_report
+
+        params = {
+            "weights": _weights(payload.get("weights"), list(map(str, closes.columns))),
+            "horizon": _integer(payload.get("horizon", 30), "horizon", 5, 120),
+            "n_paths": _integer(payload.get("n_paths", 100), "n_paths", 10, 160),
+            "confidence": _number(payload.get("confidence", .95), "confidence", .5, .99),
+            "rebalance_frequency": str(payload.get("rebalance_frequency", "daily")),
+            "cost_bps": _number(payload.get("cost_bps", 5), "cost_bps", 0, 200),
+            "crash_fraction": _number(payload.get("crash_fraction", .20), "crash_fraction", 0, .8),
+        }
+        result = portfolio_risk_report(closes, seed=seed, **params)
+    elif tool == "factors":
+        from .evaluation.factors import factor_lab
+
+        params = {"horizon": _integer(payload.get("horizon", 5), "horizon", 2, 10),
+                  "fee_bps": _number(payload.get("fee_bps", 5), "fee_bps", 0, 200)}
+        result = factor_lab(closes, seed=seed, **params)
+    elif tool == "dynamic":
+        from .evaluation.dynamic import dynamic_scenario_report
+
+        params = {"horizon": _integer(payload.get("horizon", 20), "horizon", 5, 30),
+                  "n_paths": _integer(payload.get("n_paths", 50), "n_paths", 10, 100)}
+        result = dynamic_scenario_report(closes, seed=seed, **params)
+    elif tool == "replay":
+        from .integrations.replay import market_replay_report
+
+        if not {"Open", "High", "Low", "Close", "Volume"} <= set(frame.columns):
+            raise ValueError("Market replay requires full OHLCV. Choose Market demo or upload OHLCV.")
+        params = {"fee_bps": _number(payload.get("fee_bps", 5), "fee_bps", 0, 100)}
+        result = market_replay_report(frame, seed=seed, **params)
+    elif tool == "foundation":
+        from .evaluation.foundation import foundation_arena
+
+        params = {"horizon": _integer(payload.get("horizon", 10), "horizon", 2, 30),
+                  "n_paths": _integer(payload.get("n_paths", 20), "n_paths", 5, 100)}
+        result = foundation_arena(closes, seed=seed, **params)
     elif tool in {"scenario", "reverse"}:
         from .scenarios import ScenarioConfig, generate_scenarios, reverse_stress_test
 
@@ -162,16 +305,18 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
         from dataclasses import asdict
 
         params = asdict(config)
+        weights = _weights(payload.get("weights"), list(map(str, closes.columns)))
+        params["weights"] = weights
         returns = np.diff(np.log(closes.to_numpy()), axis=0)
         if tool == "scenario":
-            result = generate_scenarios(returns, config).to_dict()
+            result = generate_scenarios(returns, config, weights=weights).to_dict()
         else:
             params["target_drawdown"] = _number(payload.get("target_drawdown", .20), "target_drawdown", .01, .9)
             params["breach_probability"] = _number(payload.get("breach_probability", .5), "breach_probability", .05, 1)
             params.update(max_crash_fraction=.8, grid_points=21)
             result = reverse_stress_test(
                 returns, config, target_drawdown=params["target_drawdown"],
-                breach_probability=params["breach_probability"], max_crash_fraction=.8, grid_points=21,
+                breach_probability=params["breach_probability"], max_crash_fraction=.8, grid_points=21, weights=weights,
             )
     elif tool == "execution":
         from .data_utils import features_to_ohlcv, ohlcv_to_features
@@ -239,7 +384,10 @@ def run_research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
         }
     else:
         raise ValueError("Unknown research tool.")
+    params["demo"] = demo if csv_text is None else None
     manifest = ExperimentManifest.from_dataset(dataset, model=tool, seed=seed, parameters=params)
+    fixture_id = "simulated-v1" if demo == "market" else "simulated-portfolio-v1"
+    input_identity = csv_text if csv_text is not None else fixture_id
     return json_ready({"tool": tool, "source": source, "dataset": dataset.to_dict(),
                        "experiment": manifest.to_dict(), "result": result,
-                       "input_sha256": hashlib.sha256((csv_text or "simulated-v1").encode()).hexdigest()})
+                       "input_sha256": hashlib.sha256(input_identity.encode()).hexdigest()})
