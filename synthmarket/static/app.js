@@ -1,3 +1,591 @@
+function setupResearchWorkspace() {
+  const $ = (id) => document.getElementById(id);
+  const status = $("researchStatus");
+  const tabs = [...document.querySelectorAll("[data-research-tab]")];
+  const views = {
+    arenaPanel: {title: "Model Arena", description: "Compare statistical generators against the same untouched test set.",
+      output: "Model fidelity", subtitle: "Distribution, tail risk and temporal dependence on held-out data.",
+      action: "Run a benchmark to compare model fidelity", detail: "Evaluate each candidate on the same test split and seeds. Lower error is better."},
+    scenarioPanel: {title: "Scenario Studio", description: "Explore conditional market shocks and the threshold needed to breach your risk limit.",
+      output: "Scenario analysis", subtitle: "Empirical outcomes under your simulated assumptions.",
+      action: "Generate a conditional scenario or reverse stress test", detail: "Inspect equity quantiles, loss frequencies, maximum drawdown and the finite shock search."},
+    executionPanel: {title: "Strategy Stress Test", description: "Test strategy robustness under execution friction and chronological validation.",
+      output: "Execution research", subtitle: "Compare net returns and adverse outcomes across independent paths.",
+      action: "Run execution research to inspect robustness", detail: "Held-out execution, walk-forward folds and synthetic paths use next-bar fills and a cash ledger."},
+    reportsPanel: {title: "Experiment Reports", description: "Revisit completed experiments and export reproducible reports.",
+      output: "Report preview", subtitle: "Open a report to inspect its results and provenance.",
+      action: "Select a completed experiment", detail: "Run an experiment in the other workspaces first. Session reports are not retained after closing or reloading this tab."},
+  };
+  const names = {benchmark:"Model Arena", scenario:"Scenario Studio", reverse:"Reverse stress", execution:"Strategy Stress Test"};
+  const modelNames = {"block-bootstrap":"Block bootstrap","stationary-bootstrap":"Stationary bootstrap","garch":"Gaussian GARCH",
+    "student-t-garch":"Student-t GARCH","gjr-garch":"GJR-GARCH","regime-switching":"Regime switching"};
+  const toolView = (tool) => ({benchmark:"arenaPanel",scenario:"scenarioPanel",reverse:"scenarioPanel",execution:"executionPanel"})[tool];
+  let csv = null, report = null, activeView = "arenaPanel", runningView = null, selectedPoint = null;
+  let fileRequest = 0;
+  const history = [], latest = new Map(), errors = new Map(), reportInputs = new WeakMap();
+  const formByTool = {benchmark:"arenaForm",scenario:"scenarioForm",reverse:"scenarioForm",execution:"executionForm"};
+  const canvas = $("researchChart");
+  function el(tag, content, cls) {
+    const node = document.createElement(tag);
+    if (content !== undefined) node.textContent = String(content);
+    if (cls) node.className = cls;
+    return node;
+  }
+  function display(value) {
+    if (value === null || value === undefined || (typeof value === "number" && !Number.isFinite(value))) return "—";
+    if (typeof value === "number") return Number.isInteger(value) ? String(value) : value.toPrecision(5);
+    return String(value);
+  }
+  const percent = (value) => Number.isFinite(value) ? `${(value * 100).toFixed(1)}%` : "—";
+  const numeric = (value, digits = 4) => Number.isFinite(value) ? value.toFixed(digits) : "—";
+  const friendly = (key) => key.replaceAll("_", " ");
+  function setStatus(text, state = "idle") {
+    status.textContent = text; status.dataset.state = state;
+    $("resultsPanel").setAttribute("aria-busy", String(state === "running"));
+  }
+  function activate(tab, userInitiated = false) {
+    activeView = tab.dataset.researchTab;
+    tabs.forEach((item) => {
+      const active = item === tab;
+      item.classList.toggle("active", active);
+      item.setAttribute("aria-selected", String(active));
+      item.tabIndex = active ? 0 : -1;
+      $(item.dataset.researchTab).hidden = !active;
+    });
+    $("labGrid").dataset.view = activeView;
+    const view = views[activeView];
+    $("researchTitle").textContent = view.title;
+    $("researchDescription").textContent = view.description; $("resultTitle").textContent = view.output;
+    $("resultSubtitle").textContent = view.subtitle;
+    updateResult();
+    if (userInitiated) tab.scrollIntoView({block:"nearest",inline:"nearest"});
+    if (userInitiated) window.scrollTo({top: 0, behavior: "instant"});
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => activate(tab, true));
+    tab.addEventListener("keydown", (event) => {
+      const offsets = {ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1};
+      let next = index;
+      if (event.key in offsets) next = (index + offsets[event.key] + tabs.length) % tabs.length;
+      else if (event.key === "Home") next = 0;
+      else if (event.key === "End") next = tabs.length - 1;
+      else return;
+      event.preventDefault(); activate(tabs[next], true); tabs[next].focus({preventScroll:true});
+    });
+  });
+  const themeButton = $("researchTheme");
+  function theme(value) {
+    document.documentElement.dataset.theme = value === "dark" ? "dark" : "light";
+    try { localStorage.setItem("synthmarket-theme", value); } catch (_) { /* storage unavailable */ }
+    themeButton.textContent = value === "dark" ? "Light" : "Dark";
+    themeButton.setAttribute("aria-label", value === "dark" ? "Switch to light theme" : "Switch to dark theme");
+    drawChart();
+    paintFixture();
+  }
+  let initial = "light";
+  try { initial = localStorage.getItem("synthmarket-theme") || "light"; } catch (_) { /* storage unavailable */ }
+  themeButton.addEventListener("click", () => theme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+  function datasetStatus(message, uploaded = false) {
+    $("dataStatus").textContent = message;
+    $("dataMeta").textContent = uploaded ? "Uploaded locally · validated when research runs" : "420 observations · OHLCV · synthetic fixture";
+    if (!report && !runningView) showEmpty();
+    refreshReportContext();
+  }
+  let readingFile = false;
+  function syncRunButtons() {
+    document.querySelectorAll("form button[type=submit]").forEach(button => {
+      button.disabled = readingFile || runningView !== null;
+    });
+  }
+  $("researchCsv").addEventListener("change", async () => {
+    const file = $("researchCsv").files[0];
+    if (!file) return;
+    const sequence = ++fileRequest;
+    readingFile = true;
+    syncRunButtons();
+    $("dataStatus").textContent = "Reading CSV…";
+    try {
+      if (file.size > 512000) throw new Error("File exceeds 512 KB");
+      const content = await file.text();
+      if (sequence !== fileRequest) return;
+      if (!content.trim()) throw new Error("CSV is empty");
+      csv = content;
+      datasetStatus(file.name, true);
+    } catch (error) {
+      if (sequence !== fileRequest) return;
+      $("researchCsv").value = "";
+      csv = null;
+      datasetStatus((error.message || "Cannot read CSV") + ". Demo selected.");
+    } finally {
+      if (sequence === fileRequest) {
+        readingFile = false;
+        syncRunButtons();
+      }
+    }
+  });
+  $("resetDataset").addEventListener("click", () => {
+    fileRequest++;
+    readingFile = false;
+    syncRunButtons();
+    csv = null;
+    $("researchCsv").value = "";
+    datasetStatus("Simulated demo selected");
+  });
+  function modelCount() {
+    const count = document.querySelectorAll("#arenaForm input[name=models]:checked").length;
+    $("modelCount").textContent = count < 1 || count > 4
+      ? `${count} selected · Choose 1–4`
+      : `${count} / 4 selected`;
+    $("modelCount").style.color = count < 1 || count > 4 ? "var(--color-negative)" : "";
+    if(count >= 1 && count <= 4 && errors.get("arenaPanel") === "Choose one to four models") { errors.delete("arenaPanel"); if(activeView === "arenaPanel") updateResult(); }
+  }
+  $("arenaForm").addEventListener("change", modelCount);
+  function inputSnapshot(form) {
+    return {csv,seed:String($("researchSeed").value),values:JSON.stringify([...new FormData(form)])};
+  }
+  function refreshReportContext() {
+    const notice = $("previousRunNotice");
+    if(!notice||!report||activeView==="reportsPanel") return;
+    if (errors.has(activeView)) return;
+    const used=reportInputs.get(report), now=inputSnapshot($(formByTool[report.tool]));
+    notice.hidden=!used || (used.csv===now.csv && used.seed===now.seed && used.values===now.values);
+  }
+  ["arenaForm","scenarioForm","executionForm"].forEach(id=>$(id).addEventListener("input",refreshReportContext));
+  $("researchSeed").addEventListener("input",refreshReportContext);
+  function table(obj) {
+    const t = el("table"), tbody = el("tbody"); t.append(tbody);
+    Object.entries(obj).forEach(([key, value]) => {
+      const row = el("tr"), th = el("th", friendly(key)); th.scope = "row";
+      row.append(th, el("td", display(value))); tbody.append(row);
+    });
+    return t;
+  }
+  function render(value, depth = 0) {
+    const wrap = el("div");
+    if (value === null || typeof value !== "object") { wrap.textContent = display(value); return wrap; }
+    const entries = Object.entries(value);
+    if (Array.isArray(value) && value.every((v) => v === null || typeof v !== "object")) {
+      wrap.textContent = value.length > 15 ? `${value.length} observations · export JSON for full series` : value.map(display).join(", ");
+      return wrap;
+    }
+    const scalar = Object.fromEntries(entries.filter(([,v]) => v === null || typeof v !== "object"));
+    if (Object.keys(scalar).length) wrap.append(table(scalar));
+    entries.filter(([,v]) => v !== null && typeof v === "object").forEach(([key,val]) => {
+      const details = el("details"); details.append(el("summary", friendly(key)));
+      if (depth >= 4 || (Array.isArray(val) && val.length > 40)) details.append(el("p", "Full details are available in the JSON report."));
+      else details.append(render(val, depth + 1));
+      wrap.append(details);
+    });
+    return wrap;
+  }
+  function download(value) {
+    const blob = new Blob([JSON.stringify(value, null, 2)], {type:"application/json"});
+    const href = URL.createObjectURL(blob), link = el("a");
+    link.href = href; link.download = `synthmarket-${value.tool}.json`;
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(href), 1000);
+  }
+  function refreshHistory() {
+    const h = $("researchHistory"); h.replaceChildren();
+    if (!history.length) { h.append(el("p", "No completed reports yet. Run a research workflow to create your first report.", "history-empty")); return; }
+    history.forEach((item) => {
+      const row = el("div", undefined, "research-history-row"), meta = el("div");
+      meta.append(el("strong", names[item.tool] || item.tool, "history-name"),
+        el("span", `${item.dataset.rows} observations · dataset ${item.dataset.version} · seed ${item.experiment.seed} · ${item.experiment.created_at.slice(11,19)} UTC`, "history-meta"));
+      const view = el("button", "Open", "secondary-button"); view.type = "button";
+      view.setAttribute("aria-label", `Open ${names[item.tool]} report from ${item.experiment.created_at}`);
+      view.addEventListener("click", () => {
+        show(item);
+        setStatus("Complete", "complete");
+        $("resultsPanel").focus({preventScroll:true});
+        $("resultsPanel").scrollIntoView({block:"nearest"});
+      });
+      const save = el("button", "JSON", "secondary-button"); save.type = "button";
+      save.setAttribute("aria-label", `Export ${names[item.tool]} JSON from ${item.experiment.created_at}`); save.addEventListener("click", () => download(item));
+      row.append(meta,view,save); h.append(row);
+    });
+  }
+  function comparisonTable(headers, rows) {
+    const wrapper = el("div", undefined, "result-table-wrap");
+    wrapper.tabIndex = 0; wrapper.setAttribute("role", "region"); wrapper.setAttribute("aria-label", "Scrollable research comparison table");
+    const t = el("table"), thead = el("thead"), tr = el("tr"), tbody = el("tbody");
+    headers.forEach((value) => { const th = el("th", value); th.scope = "col"; tr.append(th); });
+    thead.append(tr); t.append(thead);
+    rows.forEach(([key,...values]) => {
+      const entry = el("tr"), heading = el("th", display(key));
+      heading.scope = "row";
+      entry.append(heading);
+      values.forEach(value => entry.append(el("td", display(value))));
+      tbody.append(entry);
+    });
+    t.append(tbody); wrapper.append(t); return wrapper;
+  }
+  function summary(items) {
+    const box = el("div", undefined, "result-summary");
+    items.forEach(([label, value, note]) => {
+      const stat = el("div", undefined, "result-stat");
+      stat.append(el("span",label), el("strong",value)); if(note) stat.append(el("small",note)); box.append(stat);
+    });
+    return box;
+  }
+  // Generated from sample_market().Close, indexed to the first close.
+  // Keep the original static plot available if the data asset fails to load.
+  const price = $("price");
+  let bars = [], from = 0, to = 419, cursor = to;
+  function setupFixture() {
+    fetch("/api/research/fixture").then(response => {
+      if (!response.ok) throw new Error("Fixture unavailable");
+      return response.json();
+    }).then(rows => {
+      if (!Array.isArray(rows) || rows.length !== 420 || !rows.every(row =>
+        Array.isArray(row) && typeof row[0] === "string" && Number.isFinite(row[1]) && row[1] > 0
+      ) || !price.getContext("2d")) return;
+      bars = rows;
+      $("fixtureChart").querySelector("svg").setAttribute("hidden", "");
+      document.querySelector(".quote").hidden = price.hidden = false;
+      if (typeof ResizeObserver === "function") new ResizeObserver(paintFixture).observe(price);
+      else window.addEventListener("resize", paintFixture);
+      paintFixture();
+    }).catch(() => { /* The static SVG is already visible. */ });
+    const buttons = [...document.querySelectorAll(".ranges button")];
+    buttons.forEach((button, i) => button.addEventListener("click", () => {
+      [from,to] = [[0,419],[0,293],[294,356],[357,419]][i];
+      buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+      cursor = to;
+      paintFixture();
+    }));
+    function inspectPrice(event) {
+      const fraction = (event.clientX - price.getBoundingClientRect().left - 17) / (price.clientWidth - 63);
+      cursor = Math.max(from, Math.min(to, Math.round(from + (to - from) * fraction)));
+      paintFixture();
+    }
+    price.addEventListener("pointermove", inspectPrice);
+    price.addEventListener("pointerdown", inspectPrice);
+    price.addEventListener("pointerleave", event => {
+      if (event.pointerType !== "touch") { cursor = to; paintFixture(); }
+    });
+    price.addEventListener("keydown", event => {
+      const targets = {ArrowLeft:cursor-1, ArrowRight:cursor+1, PageDown:cursor-10, PageUp:cursor+10, Home:from, End:to};
+      if (!(event.key in targets)) return;
+      event.preventDefault();
+      cursor = Math.max(from, Math.min(to, targets[event.key]));
+      paintFixture();
+    });
+  }
+  function paintFixture() {
+    if (!bars.length || !price.clientWidth) return;
+    const [date,value] = bars[cursor], change = value / bars[from][1] - 1;
+    $("closeValue").textContent = value.toFixed(2);
+    $("closeDelta").textContent = (change > 0 ? "+" : "") + (change * 100).toFixed(2) + "%";
+    $("closeDelta").style.color = change < 0 ? "var(--color-negative)" : "var(--color-positive)";
+    $("closeDate").textContent = date + "   ·   Bar " + (cursor + 1) + "   ·   Change since bar " + (from + 1);
+    const w = price.clientWidth, h = price.clientHeight, scale = Math.min(devicePixelRatio || 1, 2);
+    price.width = w * scale;
+    price.height = h * scale;
+    const ctx = price.getContext("2d"), style = getComputedStyle(document.documentElement);
+    const color = key => style.getPropertyValue("--chart-" + key).trim();
+    ctx.scale(scale, scale);
+    const values = bars.slice(from,to+1).map(row => row[1]);
+    const step = values.length > 100 ? 10 : 5;
+    const low = (to-from === 419 ? 70 : Math.floor(Math.min(...values)/step)*step), high = Math.max(low + step, Math.ceil(Math.max(...values)/step)*step);
+    const x = i => 17 + (w-63)*(i-from)/(to-from);
+    const y = v => 15 + (h-47)*(high-v)/(high-low);
+    ctx.font = "12px IBM Plex Sans, sans-serif";
+    ctx.fillStyle = color("muted");
+    ctx.strokeStyle = color("grid");
+    ctx.textAlign = "right";
+    for (let v=low; v<=high; v+=step) {
+      ctx.fillText(v,w-4,y(v)+4);
+      ctx.beginPath(); ctx.moveTo(0,y(v)); ctx.lineTo(w-36,y(v)); ctx.stroke();
+    }
+    ctx.textAlign = "center";
+    const all = to-from === 419;
+    for (const i of all ? [0,104,209,294,357,419] : [from,Math.round((from+to)/2),to]) {
+      ctx.fillText(i+1,x(i),h-7);
+      if (all && (i===294 || i===357)) {
+        ctx.setLineDash([4,4]); ctx.strokeStyle=color("muted");
+        ctx.beginPath(); ctx.moveTo(x(i),15); ctx.lineTo(x(i),h-32); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.beginPath();
+    values.forEach((v,i) => ctx.lineTo(x(i+from), y(v)));
+    ctx.strokeStyle = color("accent"); ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.stroke();
+    ctx.lineTo(x(to),h-32); ctx.lineTo(x(from),h-32);
+    ctx.fillStyle = color("accent"); ctx.globalAlpha = .045; ctx.fill(); ctx.globalAlpha = 1;
+    if (cursor !== to) {
+      ctx.beginPath(); ctx.moveTo(x(cursor),15); ctx.lineTo(x(cursor),h-32);
+      ctx.lineWidth=1; ctx.strokeStyle=color("muted"); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x(cursor),y(value),4.5,0,2*Math.PI); ctx.fill();
+    ctx.strokeStyle=color("bg"); ctx.lineWidth=1.5; ctx.stroke();
+  }
+
+  function methodGraphic() {
+    const target = $("methodGraphic"); target.replaceChildren();
+    if (activeView === "reportsPanel") return;
+    if (activeView === "arenaPanel") {
+      target.append(el("p","Chronological validation split","method-title"));
+      const strip = el("div",undefined,"split-figure"); strip.setAttribute("aria-hidden","true");
+      strip.append(el("span"),el("span"),el("span")); target.append(strip);
+      const labels = el("div",undefined,"split-labels");
+      [["70%","Training"],["15%","Validation"],["15%","Test"]].forEach(([number,label])=>{const div=el("div");div.append(el("strong",number),el("span",label));labels.append(div);});
+      target.append(labels);
+    } else {
+      target.append(el("p",activeView==="scenarioPanel" ? "Scenario methodology" : "Execution methodology","method-title"));
+      const steps = el("div",undefined,"method-steps");
+      const copy = activeView==="scenarioPanel" ? [["Calibration","Contiguous return blocks"],["Shock","Loss, volatility and correlation"],["Distribution","Path-level outcome quantiles"]]
+        : [["Training","Select within each fold"],["Execution","Next-bar fills and costs"],["Validation","Unseen data & synthetic paths"]];
+      copy.forEach(([title,desc])=>{const div=el("div");div.append(el("strong",title),el("span",desc));steps.append(div);});target.append(steps);
+    }
+  }
+  function showEmpty() {
+    report = null; selectedPoint = null;
+    $("researchEmpty").hidden = false; $("researchLoading").hidden = true; $("researchOutput").hidden = true;
+    $("researchChartWrap").hidden = true; $("researchComparison").hidden = true; $("researchDetails").hidden = true; $("downloadResearch").disabled = true;
+    const view = views[activeView];
+    $("emptyAction").textContent = view.action; $("emptyDetail").textContent = view.detail;
+    $("fixtureChart").hidden = csv !== null || activeView === "reportsPanel";
+    $("emptyTitle").textContent = activeView === "reportsPanel" ? "Session report library" : csv === null ? "Simulated market fixture" : "Your uploaded dataset";
+    $("emptyDescription").textContent = activeView === "reportsPanel" ? "Completed experiments appear in the report list." :
+      csv === null ? "Deterministic demo close series, rebased to 100. No real market data." : "The uploaded data is validated by the research engine when you run an experiment.";
+    $("datasetTag").textContent = activeView === "reportsPanel" ? `${history.length} reports` : csv === null ? "420 bars" : "CSV selected";
+    methodGraphic();
+    paintFixture();
+  }
+  function updateResult() {
+    if (runningView === activeView) {
+      report = null; $("researchEmpty").hidden = true; $("researchOutput").hidden = true; $("researchChartWrap").hidden = true;
+      $("researchDetails").hidden = true; $("researchComparison").hidden = true; $("researchLoading").hidden = false; $("downloadResearch").disabled = true;
+      setStatus("Running research…", "running"); return;
+    }
+    const item = activeView === "reportsPanel" ? history[0] : latest.get(activeView);
+    if (item) {
+      show(item);
+      setStatus("Complete", "complete");
+    }
+    else { showEmpty(); setStatus("Ready to run"); }
+    if (errors.has(activeView)) {
+      setStatus(errors.get(activeView),"error");
+      if (item) {
+        const notice = $("previousRunNotice");
+        notice.textContent = "The latest request failed. The report and export still show the last completed run.";
+        notice.hidden = false;
+      }
+    }
+  }
+  function show(item) {
+    report = item; selectedPoint = null;
+    const result = item.result, output = $("researchOutput"), comparison = $("researchComparison");
+    comparison.replaceChildren(); comparison.hidden = false;
+    document.querySelectorAll(".research-history-row").forEach((row, index) => {
+      const selected = history[index] === item; row.classList.toggle("selected", selected);
+      row.querySelector("button")?.setAttribute("aria-pressed", String(selected));
+    });
+    $("researchEmpty").hidden = true; $("researchLoading").hidden = true; output.hidden = false;
+    $("researchDetails").hidden = false;
+    const parameters=item.experiment.parameters||{};
+    const runSettings=item.tool==="benchmark"?`${parameters.n_paths} paths per seed · ${parameters.horizon} bars`:
+      ["scenario","reverse"].includes(item.tool)?`${parameters.n_paths} paths · ${parameters.horizon} bars`:"Held-out execution and independent synthetic paths";
+    output.replaceChildren(el("p", `${item.source} · ${item.dataset.rows} observations · seed ${item.experiment.seed}`, "result-source"),
+      el("p",runSettings+" · dataset "+item.dataset.version,"result-provenance"));
+    const notice=el("p","Inputs changed. These results and the export still represent the previous completed run.","previous-run-notice");
+    notice.id="previousRunNotice";notice.hidden=true;output.append(notice);refreshReportContext();
+    if (item.tool === "benchmark" && Array.isArray(result.summary)) {
+      const metrics = ["test_ks_statistic","test_var99_abs_error","test_es99_abs_error","test_squared_return_acf_mae","test_cross_asset_correlation_mae","test_regime_frequency_mae"];
+      const ranked = result.summary.filter(row => Number.isFinite(row.metrics[metrics[0]]?.mean)).slice().sort((a,b)=>a.metrics[metrics[0]].mean-b.metrics[metrics[0]].mean);
+      const best = ranked[0];
+      output.append(summary([["Models compared",String(result.summary.length),"Identical held-out split"],
+        ["Lowest KS statistic",numeric(best?.metrics[metrics[0]]?.mean),best ? modelNames[best.model] || best.model : "Unavailable"],
+        ["Test methodology","70 / 15 / 15","Chronological split"]]));
+      comparison.append(el("h3","Held-out fidelity · seed mean"),el("p","Lower error is better. The lowest KS statistic is not an overall model recommendation.","field-note"));
+      comparison.append(comparisonTable(["Model","KS","VaR error","ES error","Vol. ACF error","Correlation error","Regime error"],
+        result.summary.map(row => [modelNames[row.model]||row.model,...metrics.map(key=>numeric(row.metrics[key]?.mean,5))])));
+    } else if (item.tool === "reverse" && Array.isArray(result.evaluated)) {
+      const minimum = result.minimum_crash_fraction;
+      output.append(summary([["Smallest tested crash",minimum === null ? "Not reached" : percent(minimum),"Finite grid, not prediction"],
+        ["Shocks evaluated",String(result.evaluated.length),"Tested shock grid points"]]));
+      comparison.append(el("h3","Reverse stress grid"),comparisonTable(["Crash fraction","Breach fraction","Median max drawdown"],
+        result.evaluated.map(row=>[percent(row.crash_fraction),percent(row.breach_fraction),percent(row.median_maximum_drawdown)])));
+    } else if (item.tool === "scenario") {
+      output.append(summary([["Loss frequency",percent(result.loss_fraction),"Of simulated paths"],
+        ["Median terminal return",percent(result.terminal_return?.p50),"Across paths"],
+        ["Median max drawdown",percent(result.maximum_drawdown?.p50),"Positive loss magnitude"]]));
+      output.append(el("p","Scenario frequencies are empirical results from the chosen simulation, not forecast probabilities.","field-note"));
+    } else if (item.tool === "execution") {
+      const models = result.synthetic_execution_robustness || {};
+      const entries = Object.entries(models);
+      output.append(summary([["Stress models",String(entries.length),"Training-only bootstrap"],
+        ["Synthetic paths",String(entries.reduce((sum,[,v])=>sum+(v.path_count||0),0)),"Independent simulations"],
+        ["Held-out strategy","SMA crossover","Next-bar execution"]]));
+      comparison.append(el("h3","Synthetic strategy robustness"),el("p","Hypothetical OHLCV paths and fills; not a prediction of real liquidity.","field-note"));
+      comparison.append(comparisonTable(["Model","Paths","Median return","Return p05","Worst drawdown","Profitable fraction"],
+        entries.map(([name,v])=>[modelNames[name]||name,v.path_count,percent(v.median_return),percent(v.return_p05),percent(v.worst_drawdown),percent(v.profitable_fraction)])));
+    }
+    const detail = $("researchDetails"); detail.replaceChildren();
+    const all = el("details"); all.append(el("summary","Full result, dataset provenance and experiment parameters"));
+    all.append(render({result, dataset:item.dataset, experiment:item.experiment}));detail.append(all);
+    comparison.hidden = !comparison.childElementCount;
+    $("downloadResearch").disabled = false;
+    drawChart();
+  }
+  function chartLegend(items) {
+    const legend = $("chartLegend"); legend.replaceChildren();
+    items.forEach(([label,cls])=>{const span = el("span");span.append(el("i",undefined,`legend-swatch ${cls||""}`),el("span",label));legend.append(span);});
+  }
+  let chartPoints = [], chartGeometry = null;
+  function drawChart() {
+    const wrap = $("researchChartWrap"); chartPoints = []; chartGeometry = null;
+    if (!report || $("researchOutput").hidden) { wrap.hidden = true; return; }
+    const result = report.result; let kind, points = [], series, chartTitle, description, labelY, legends = [];
+    if (report.tool === "scenario" && Array.isArray(result.equity_fan?.p50)) {
+      kind = "fan"; series = ["p05","p25","p50","p75","p95"].map(key=>result.equity_fan[key]);
+      if (series.some(v=>!Array.isArray(v)||v.length<2||v.some(x=>!Number.isFinite(x)))) {wrap.hidden=true;return;}
+      points = series[2].map((value,i)=>({label:`Bar ${i}`,value,x:i,read:`Median ${value.toFixed(3)}× · p05 ${series[0][i].toFixed(3)}× · p95 ${series[4][i].toFixed(3)}×`}));
+      chartTitle="Portfolio equity fan";description="Rebased wealth · 5–95% and 25–75% empirical quantile bands";labelY=v=>v.toFixed(2)+"×";legends=[["5–95% band","band-wide"],["25–75% band","band-inner"],["Median",""]];
+    } else if(report.tool==="reverse" && Array.isArray(result.evaluated)) {
+      kind="line"; points=result.evaluated.filter(row=>Number.isFinite(row.crash_fraction)&&Number.isFinite(row.breach_fraction)).map(row=>({label:percent(row.crash_fraction),x:row.crash_fraction,value:row.breach_fraction,read:`Breach ${percent(row.breach_fraction)} · median drawdown ${percent(row.median_maximum_drawdown)}`}));
+      chartTitle="Breach frequency by crash fraction";description="Finite shock grid · empirical breach frequency";labelY=v=>percent(v);legends=[["Breach frequency",""],["Required breach fraction","threshold"]];
+    } else if(report.tool==="benchmark" && Array.isArray(result.summary)) {
+      kind="bars";points=result.summary.filter(row=>Number.isFinite(row.metrics?.test_ks_statistic?.mean)).map(row=>({label:modelNames[row.model]||row.model,value:row.metrics.test_ks_statistic.mean})).sort((a,b)=>a.value-b.value);points.forEach(p=>p.read=numeric(p.value,5));
+      chartTitle="Distribution fidelity by model";description="Mean held-out KS statistic · lower is better";labelY=v=>v.toFixed(3);legends=[["KS statistic",""]];
+    } else if(report.tool==="execution") {
+      kind="bars";points=Object.entries(result.synthetic_execution_robustness||{}).filter(([,v])=>Number.isFinite(v.median_return)).map(([name,v])=>({label:modelNames[name]||name,value:v.median_return,read:percent(v.median_return)}));
+      chartTitle="Median return across synthetic paths";description="Net strategy return under the selected execution assumptions";labelY=v=>percent(v);legends=[["Median return",""]];
+    }
+    if(!points.length){wrap.hidden=true;return;}
+    wrap.hidden=false; $("researchChartTitle").textContent=chartTitle; $("researchChartDescription").textContent=description;
+    canvas.setAttribute("aria-label",chartTitle+". Use left and right arrow keys to inspect values; full data available in the result table or report.");
+    chartLegend(legends);
+    canvas.style.height=kind==="bars"?`${Math.max(150,points.length*52+32)}px`:"";
+    const width=Math.max(180,canvas.clientWidth||600),height=canvas.clientHeight||272,dpr=Math.min(window.devicePixelRatio||1,2);
+    canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);
+    const ctx=canvas.getContext("2d");if(!ctx)return;ctx.scale(dpr,dpr);ctx.clearRect(0,0,width,height);
+    const vars=getComputedStyle(document.documentElement),color=k=>vars.getPropertyValue(k).trim();
+    const accent=color("--chart-accent"), muted=color("--chart-muted"), grid=color("--chart-grid"), ink=color("--chart-text"), danger=color("--chart-danger");
+    ctx.font="12px IBM Plex Sans, sans-serif";ctx.lineWidth=1;ctx.fillStyle=muted;ctx.strokeStyle=grid;
+    if(kind==="bars"){
+      const left=Math.max(85,Math.min(155,width*.38)),right=52,top=10,usable=width-left-right;
+      const min=Math.min(0,...points.map(p=>p.value)),max=Math.max(0,...points.map(p=>p.value)),range=(max-min)||1;
+      const zero=left+(0-min)/range*usable, step=Math.min(62,(height-25)/points.length);
+      points.forEach((p,i)=>{
+        const y=top+step*i+step/2;const x=left+(p.value-min)/range*usable;
+        ctx.fillStyle=ink;ctx.textAlign="right";ctx.textBaseline="middle";let label=p.label;while(ctx.measureText(label).width>left-9&&label.length>2)label=label.slice(0,-2)+"…";ctx.fillText(label,left-8,y);
+        ctx.fillStyle=p.value<0?danger:accent;ctx.globalAlpha=selectedPoint===i?1:.84;ctx.fillRect(Math.min(zero,x),y-10,Math.max(1,Math.abs(x-zero)),20);ctx.globalAlpha=1;
+        ctx.fillStyle=muted;ctx.textAlign="left";ctx.fillText(labelY(p.value),Math.min(width-48,Math.max(zero,x)+7),y);
+        chartPoints.push({...p,px:x,py:y});
+      });
+      ctx.strokeStyle=grid;ctx.beginPath();ctx.moveTo(zero,top);ctx.lineTo(zero,top+step*points.length);ctx.stroke();
+      chartGeometry={kind,top,left,step};
+    } else {
+      const left=57,right=17,top=18,bottom=30,plotWidth=width-left-right,plotHeight=height-top-bottom;
+      const values=kind==="fan"?series.flat():[0,1,...points.map(p=>p.value)];
+      let min=Math.min(...values),max=Math.max(...values);if(max===min){min-=.01;max+=.01}
+      const minX=points[0].x,maxX=points.at(-1).x;
+      const px=x=>left+(x-minX)/(maxX-minX||1)*plotWidth,py=y=>top+(max-y)/(max-min)*plotHeight;
+      ctx.textAlign="right";ctx.textBaseline="middle";
+      for(let i=0;i<=4;i++){const v=min+(max-min)*i/4,y=py(v);ctx.strokeStyle=grid;ctx.beginPath();ctx.moveTo(left,y);ctx.lineTo(width-right,y);ctx.stroke();ctx.fillStyle=muted;ctx.fillText(labelY(v),left-8,y);}
+      ctx.textAlign="center";ctx.textBaseline="top";const tickCount=width<360?3:5;
+      for(let i=0;i<=tickCount;i++){const idx=Math.round((points.length-1)*i/tickCount);const p=points[idx];ctx.fillText(kind==="fan"?String(p.x):p.label,px(p.x),height-bottom+8);}
+      function line(values){ctx.beginPath();values.forEach((v,i)=>i?ctx.lineTo(px(points[i].x),py(v)):ctx.moveTo(px(points[i].x),py(v)));ctx.stroke();}
+      if(kind==="fan"){
+        function band(low,high,alpha){ctx.fillStyle=accent;ctx.globalAlpha=alpha;ctx.beginPath();low.forEach((v,i)=>i?ctx.lineTo(px(points[i].x),py(v)):ctx.moveTo(px(points[i].x),py(v)));high.slice().reverse().forEach((v,i)=>ctx.lineTo(px(points[high.length-1-i].x),py(v)));ctx.closePath();ctx.fill();ctx.globalAlpha=1;}
+        band(series[0],series[4],.14);band(series[1],series[3],.28);
+      } else {
+        const threshold=report.experiment.parameters?.breach_probability;
+        if(Number.isFinite(threshold)){ctx.strokeStyle=danger;ctx.setLineDash([5,4]);ctx.beginPath();ctx.moveTo(left,py(threshold));ctx.lineTo(width-right,py(threshold));ctx.stroke();ctx.setLineDash([]);}
+      }
+      ctx.strokeStyle=accent;ctx.lineWidth=2;line(points.map(p=>p.value));
+      chartPoints=points.map(p=>({...p,px:px(p.x),py:py(p.value)}));
+      if(selectedPoint!==null&&chartPoints[selectedPoint]){
+        const p=chartPoints[selectedPoint];ctx.strokeStyle=muted;ctx.setLineDash([4,4]);ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(p.px,top);ctx.lineTo(p.px,height-bottom);ctx.stroke();ctx.setLineDash([]);ctx.fillStyle=accent;ctx.beginPath();ctx.arc(p.px,p.py,4,0,Math.PI*2);ctx.fill();
+      }
+      chartGeometry={kind};
+    }
+    $("chartReadout").textContent=selectedPoint!==null&&chartPoints[selectedPoint]?`${chartPoints[selectedPoint].label}: ${chartPoints[selectedPoint].read}`:"Tap or use ← → to inspect";
+  }
+  function inspectResult(e) {
+    if(!chartPoints.length||!chartGeometry)return;const rect=canvas.getBoundingClientRect();
+    const position=chartGeometry.kind==="bars"?e.clientY-rect.top:e.clientX-rect.left;
+    const key=chartGeometry.kind==="bars"?"py":"px";
+    let closest=0;chartPoints.forEach((p,i)=>{if(Math.abs(p[key]-position)<Math.abs(chartPoints[closest][key]-position))closest=i;});
+    if(selectedPoint!==closest){selectedPoint=closest;drawChart();}
+  }
+  canvas.addEventListener("pointermove", inspectResult);
+  canvas.addEventListener("pointerdown", inspectResult);
+  canvas.addEventListener("pointerleave", event => {
+    if (event.pointerType !== "touch") { selectedPoint = null; drawChart(); }
+  });
+  canvas.addEventListener("keydown", event => {
+    if (!chartPoints.length) return;
+    const last = chartPoints.length - 1;
+    const previous = selectedPoint === null ? last : Math.max(0, selectedPoint - 1);
+    const next = selectedPoint === null ? 0 : Math.min(last, selectedPoint + 1);
+    const positions = {
+      ArrowLeft: previous, ArrowUp: previous, ArrowRight: next, ArrowDown: next,
+      Home: 0, End: last, Escape: null,
+    };
+    if (!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    selectedPoint = positions[event.key];
+    drawChart();
+  });
+  async function run(tool,form) {
+    if(runningView || readingFile)return;
+    if(!$("researchSeed").reportValidity())return;
+    const submitted=inputSnapshot(form), values=new FormData(form),payload={csv,seed:Number($("researchSeed").value)};
+    for(const [key,value] of values){if(key==="models")continue;payload[key]=form.elements[key].type==="number"?Number(value):value;}
+    const view=toolView(tool);
+    if(tool==="benchmark"){
+      payload.models=values.getAll("models");
+      if(!payload.models.length||payload.models.length>4){errors.set(view,"Choose one to four models");setStatus(errors.get(view),"error");
+        form.querySelector("[name=models]").focus();
+        return;}
+    }
+    runningView=view;errors.delete(view);
+    syncRunButtons(); updateResult();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 65000);
+    try {
+      const response = await fetch(`/api/research/${tool}`, {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(payload), signal: controller.signal,
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message = typeof result?.detail === "string" ? result.detail : result?.error;
+        throw new Error(message || `Server returned ${response.status}. Check inputs and retry.`);
+      }
+      if (result?.tool !== tool || !result.dataset || !result.result || !result.experiment) {
+        throw new Error("Incomplete research response. Retry the experiment.");
+      }
+      reportInputs.set(result,submitted);
+      latest.set(view,result);
+      history.unshift(result);
+      if (history.length > 12) history.pop();
+      refreshHistory();
+    } catch (error) {
+      const reason = controller.signal.aborted ? "Request timed out. Try fewer paths." : error.message;
+      errors.set(view, `Research failed: ${reason}`);
+    }
+    finally{
+      clearTimeout(timer);
+      runningView=null; syncRunButtons(); updateResult();
+      if(activeView===view && matchMedia("(max-width: 850px)").matches) {
+        $("resultsPanel").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
+      }
+    }
+  }
+  [["arenaForm","benchmark"],["scenarioForm","scenario"],["executionForm","execution"]].forEach(([id,tool])=>{
+    $(id).addEventListener("submit",event=>{event.preventDefault();run(event.submitter?.value||tool,event.currentTarget);});
+  });
+  $("downloadResearch").addEventListener("click",()=>{if(report)download(report);});
+  window.addEventListener("resize",drawChart);
+  setupFixture();
+  modelCount();refreshHistory();theme(initial);activate(tabs[0]);
+}
+if (document.getElementById("researchWorkspace")) {
+  setupResearchWorkspace();
+} else {
 const form = document.querySelector("#runForm");
 const runButton = document.querySelector("#runButton");
 const healthDot = document.querySelector("#healthDot");
@@ -59,7 +647,8 @@ let savedRuns = [];
 let selectedSavedRunId = null;
 let savedBacktestReturnTab = "projectsTab";
 
-const storedTheme = localStorage.getItem("synthmarket-theme");
+let storedTheme = null;
+try { storedTheme = localStorage.getItem("synthmarket-theme"); } catch (_) { /* storage unavailable */ }
 const preferredDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
 applyTheme(storedTheme || (preferredDark ? "dark" : "light"));
 
@@ -143,6 +732,7 @@ tabButtons.forEach((button, index) => {
     const nextButton = tabButtons[nextIndex];
     setActiveTab(nextButton.dataset.tabTarget);
     nextButton.focus({ preventScroll: true });
+    nextButton.scrollIntoView({block:"nearest", inline:"nearest"});
   });
 });
 
@@ -181,6 +771,15 @@ builderDropZone.addEventListener("drop", (event) => {
   }
 });
 
+// Native validation runs before submit, including controls in inactive tabs.
+form.addEventListener("invalid", event => {
+  const panel = event.target.closest(".tab-panel");
+  if (!panel || form.querySelector(":invalid") !== event.target) return;
+  setActiveTab(panel.id);
+  const label = event.target.labels?.[0]?.querySelector("span")?.textContent || event.target.name;
+  setMessage(`${label}: ${event.target.validationMessage}`);
+}, true);
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const params = Object.fromEntries(new FormData(form).entries());
@@ -210,16 +809,20 @@ form.addEventListener("submit", async (event) => {
     setBusy(false);
     setStatus("failed");
     setMessage(error.message);
+    pathHint.textContent = "Run failed";
+    drawAllEmpty("Correct the run settings and retry");
   }
 });
 
 async function bootstrap() {
+  runButton.disabled = true;
   try {
     await loadStrategyTemplates();
-    await loadWorkspace();
+    await loadWorkspace().catch(() => setMessage("Saved runs are unavailable. Reload to retry."));
     const health = await fetch("/api/health");
     healthDot.classList.toggle("online", health.ok);
     const latest = await fetch("/api/latest");
+    if (!latest.ok) throw new Error("Could not restore the latest job");
     const payload = await latest.json();
     if (payload.job) {
       activeJobId = payload.job.job_id;
@@ -227,12 +830,15 @@ async function bootstrap() {
       if (["queued", "running"].includes(payload.job.status)) {
         setBusy(true);
         startPolling();
+        return;
       }
     } else {
       drawAllEmpty();
     }
-  } catch {
+    setBusy(false);
+  } catch (error) {
     healthDot.classList.remove("online");
+    setMessage(`Local workspace unavailable. Reload to retry. ${error.message}`);
   }
 }
 
@@ -251,6 +857,18 @@ function setActiveTab(targetId) {
   redrawCharts();
 }
 
+function showGenerator(mode) {
+  document.getElementById("generatorLabel").textContent =
+    mode === "single_asset" ? "Single-asset WGAN" : "Correlated WGAN";
+}
+
+function showConfiguredGenerator() {
+  const tickers = form.elements.ticker.value.split(/[,;]/).filter(part => part.trim());
+  showGenerator(tickers.length < 2 ? "single_asset" : form.elements.generation_mode.value);
+}
+form.elements.ticker.addEventListener("input", showConfiguredGenerator);
+form.elements.generation_mode.addEventListener("change", showConfiguredGenerator);
+
 function applyPreset(name) {
   const preset = presets[name];
   if (!preset) {
@@ -262,6 +880,7 @@ function applyPreset(name) {
       control.value = String(value);
     }
   });
+  showConfiguredGenerator();
   if (strategyTemplate.value === "sma_crossover") {
     setStrategyParam("short_window", preset.sma_short);
     setStrategyParam("long_window", preset.sma_long);
@@ -269,32 +888,36 @@ function applyPreset(name) {
 }
 
 function startPolling() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(fetchActiveJob, 1200);
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(fetchActiveJob, 1200);
 }
 
 async function fetchActiveJob() {
-  if (!activeJobId) {
-    return;
-  }
-  const response = await fetch(`/api/jobs/${activeJobId}`);
-  const payload = await response.json();
-  if (!response.ok) {
+  const jobId = activeJobId;
+  if (!jobId) return;
+  try {
+    const response = await fetch(`/api/jobs/${jobId}`);
+    const payload = await response.json();
+    if (jobId !== activeJobId) return;
+    if (!response.ok) throw new Error(payload.error || "Unable to load job");
+    renderJob(payload.job);
+    if (["queued", "running"].includes(payload.job.status)) {
+      startPolling();
+      return;
+    }
     setBusy(false);
-    setMessage(payload.error || "Unable to load job");
-    clearInterval(pollTimer);
-    return;
-  }
-  renderJob(payload.job);
-  if (!["queued", "running"].includes(payload.job.status)) {
+    activeJobId = null;
+    loadWorkspace().catch(() => setMessage("Run finished. Reload to refresh saved runs."));
+  } catch (error) {
+    if (jobId !== activeJobId) return;
     setBusy(false);
-    clearInterval(pollTimer);
-    loadWorkspace();
+    setMessage(`Lost contact with run ${jobId}. Reload to reconnect. ${error.message}`);
   }
 }
 
 function renderJob(job) {
   lastJob = job;
+  if (job.params?.generation_mode) showGenerator(job.params.generation_mode);
   setStatus(job.status);
   setMessage(job.message || job.stage);
   stageText.textContent = labelize(job.stage);
@@ -316,6 +939,12 @@ function renderJob(job) {
   }
   if (job.files && Object.keys(job.files).length) {
     renderFiles(job);
+  }
+  if (job.status === "failed") {
+    pathHint.textContent = "Run failed";
+    redrawCharts();
+  } else if (job.stage === "saved_backtest") {
+    pathHint.textContent = "Saved run · Download the synthetic CSV for paths";
   }
   renderWarnings(job.warnings || []);
 }
@@ -355,7 +984,8 @@ function viewSavedRun(runId, targetTab = "backtestTab", returnTab = null) {
   setMessage(`Viewing saved backtest ${run.run_id}`);
   setStatus("succeeded");
   setBusy(false);
-  clearInterval(pollTimer);
+  activeJobId = null;
+  clearTimeout(pollTimer);
   setActiveTab(targetTab);
 }
 
@@ -411,7 +1041,7 @@ function renderWorstPaths(rows) {
     .map(
       (row) => `
         <tr>
-          <td>${row.path_id}</td>
+          <td>${escapeHtml(row.path_id)}</td>
           <td>${pct(row.total_return)}</td>
           <td>${fmt(row.sharpe)}</td>
           <td>${pct(row.max_drawdown)}</td>
@@ -432,6 +1062,13 @@ function renderFiles(job) {
   }
   if (job.files.backtest_csv) {
     downloadActions.appendChild(fileLink(job.job_id, "backtest_csv", "Backtest CSV"));
+  }
+  for (const [key, label] of [
+    ["execution_csv", "Execution paths CSV"],
+    ["execution_fills", "Execution fills CSV"],
+    ["experiment_manifest", "Experiment JSON"],
+  ]) {
+    if (job.files[key]) downloadActions.appendChild(fileLink(job.job_id, key, label));
   }
   if (job.files.strategy_json) {
     downloadActions.appendChild(fileLink(job.job_id, "strategy_json", "Strategy JSON"));
@@ -467,6 +1104,7 @@ function renderFiles(job) {
 function fileLink(jobId, key, label) {
   const link = document.createElement("a");
   link.href = `/api/files/${jobId}/${key}`;
+  link.download = "";
   link.textContent = label;
   return link;
 }
@@ -490,10 +1128,11 @@ function renderWarnings(warnings) {
 
 async function loadStrategyTemplates() {
   const response = await fetch("/api/strategies/templates");
+  if (!response.ok) throw new Error("Could not load strategy templates");
   const payload = await response.json();
   strategyTemplates = payload.templates || [];
   strategyTemplate.innerHTML = strategyTemplates
-    .map((template) => `<option value="${template.id}">${template.label}</option>`)
+    .map((template) => `<option value="${escapeHtml(template.id)}">${escapeHtml(template.label)}</option>`)
     .join("");
   strategyTemplate.value = "sma_crossover";
   renderTemplatePalette();
@@ -504,8 +1143,8 @@ function renderTemplatePalette() {
   templatePalette.innerHTML = strategyTemplates
     .map(
       (template) => `
-        <button class="template-chip" type="button" draggable="true" data-template-id="${template.id}">
-          ${template.label}
+        <button class="template-chip" type="button" draggable="true" data-template-id="${escapeHtml(template.id)}">
+          ${escapeHtml(template.label)}
         </button>
       `,
     )
@@ -618,6 +1257,7 @@ async function saveCurrentStrategy() {
 
 async function loadWorkspace() {
   const [runsResponse, strategiesResponse] = await Promise.all([fetch("/api/runs"), fetch("/api/strategies")]);
+  if (!runsResponse.ok || !strategiesResponse.ok) throw new Error("Could not load saved work");
   const runsPayload = await runsResponse.json();
   const strategiesPayload = await strategiesResponse.json();
   savedRuns = runsPayload.runs || [];
@@ -637,13 +1277,13 @@ function renderRunRows(runs) {
       const selected = String(run.run_id) === String(selectedSavedRunId);
       return `
         <tr class="${selected ? "selected-row" : ""}">
-          <td>${run.run_id}</td>
-          <td>${run.strategy_name || "-"}</td>
-          <td>${labelize(run.strategy_template || "-")}</td>
+          <td>${escapeHtml(run.run_id)}</td>
+          <td>${escapeHtml(run.strategy_name || "-")}</td>
+          <td>${escapeHtml(labelize(run.strategy_template || "-"))}</td>
           <td>${pct(aggregate.median_return)}</td>
           <td>${pct(aggregate.robustness_score)}</td>
           <td>
-            <button class="inline-button" type="button" data-view-run-id="${run.run_id}">
+            <button class="inline-button" type="button" data-view-run-id="${escapeHtml(run.run_id)}">
               ${selected ? "Viewing" : "View"}
             </button>
           </td>
@@ -666,8 +1306,8 @@ function renderStrategyLibrary(strategies) {
     .map(
       (strategy) => `
         <article class="library-card">
-          <strong>${strategy.name}</strong>
-          <span>${labelize(strategy.template)}</span>
+          <strong>${escapeHtml(strategy.name)}</strong>
+          <span>${escapeHtml(labelize(strategy.template))}</span>
         </article>
       `,
     )
@@ -685,10 +1325,10 @@ function renderCompareSelector(runs) {
       (run) => `
         <div class="check-row ${String(run.run_id) === String(selectedSavedRunId) ? "selected-row" : ""}">
           <label>
-            <input type="checkbox" value="${run.run_id}" />
-            <span>${run.strategy_name || "Strategy"} | ${run.run_id}</span>
+            <input type="checkbox" value="${escapeHtml(run.run_id)}" />
+            <span>${escapeHtml(run.strategy_name || "Strategy")} | ${escapeHtml(run.run_id)}</span>
           </label>
-          <button class="inline-button" type="button" data-view-run-id="${run.run_id}">View</button>
+          <button class="inline-button" type="button" data-view-run-id="${escapeHtml(run.run_id)}">View</button>
         </div>
       `,
     )
@@ -705,18 +1345,23 @@ async function compareSelectedRuns() {
     return;
   }
   compareStatus.textContent = "Comparing…";
-  const response = await fetch("/api/compare", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ run_ids: runIds }),
-  });
-  const payload = await response.json();
-  if (!response.ok) {
-    compareStatus.textContent = payload.error || "Unable to compare";
-    return;
+  compareButton.disabled = true;
+  renderCompareRows([]);
+  try {
+    const response = await fetch("/api/compare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run_ids: runIds }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to compare");
+    renderCompareRows(payload.comparison?.runs || []);
+    compareStatus.textContent = `${payload.comparison?.count || 0} run(s) compared`;
+  } catch (error) {
+    compareStatus.textContent = `Comparison failed. Retry when connected. ${error.message}`;
+  } finally {
+    compareButton.disabled = false;
   }
-  renderCompareRows(payload.comparison?.runs || []);
-  compareStatus.textContent = `${payload.comparison?.count || 0} run(s) compared`;
 }
 
 function renderCompareRows(rows) {
@@ -728,8 +1373,8 @@ function renderCompareRows(rows) {
     .map(
       (row) => `
         <tr>
-          <td>${row.run_id}</td>
-          <td>${row.strategy}</td>
+          <td>${escapeHtml(row.run_id)}</td>
+          <td>${escapeHtml(row.strategy)}</td>
           <td>${pct(row.median_return)}</td>
           <td>${pct(row.return_p05)}</td>
           <td>${pct(row.worst_drawdown)}</td>
@@ -773,106 +1418,110 @@ function drawEquityChart(backtest) {
 }
 
 function redrawCharts() {
+  if (["running", "queued"].includes(lastJob?.status) || (!lastJob && runButton.disabled)) {
+    drawAllEmpty("Training in progress");
+    return;
+  }
+  if (lastJob?.status === "failed") {
+    drawAllEmpty("Run failed. Check the status message.");
+    return;
+  }
   if (!lastJob) {
+    drawAllEmpty();
     return;
   }
   if (lastJob.preview && Object.keys(lastJob.preview).length) {
     drawPathChart(lastJob.preview);
     drawReturnChart(lastJob.preview);
+  } else {
+    drawEmpty(pathChart, "Run a model to inspect generated paths");
+    drawEmpty(returnChart, "Run a model to compare return distributions");
   }
   if (lastJob.backtest && Object.keys(lastJob.backtest).length) {
     renderBacktest(lastJob.backtest);
+  } else {
+    [equityChart,strategyReturnChart,drawdownChart].forEach(canvas=>drawEmpty(canvas,"Run a model to inspect backtest results"));
   }
 }
 
+function localLegend(canvas, series) {
+  let legend = canvas.nextElementSibling;
+  if (!legend?.classList.contains("local-chart-legend")) {
+    legend = document.createElement("div"); legend.className = "local-chart-legend"; canvas.after(legend);
+  }
+  legend.replaceChildren();
+  series.forEach(item => {
+    const label = document.createElement("span");
+    const swatch = document.createElement("i"); swatch.style.backgroundColor = item.color;
+    label.append(swatch, document.createTextNode(item.label)); legend.append(label);
+  });
+}
 function drawLineSeries(canvas, series) {
-  const ctx = fitCanvas(canvas);
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
+  if (!canvas.clientWidth || !canvas.clientHeight) return;
+  const ctx = fitCanvas(canvas), width = canvas.clientWidth, height = canvas.clientHeight;
   ctx.clearRect(0, 0, width, height);
-  const values = series.flatMap((item) => item.values || []);
-  if (!values.length) {
-    drawEmpty(canvas, "Waiting for data");
-    return;
-  }
-  const min = Math.min(...values);
-  const max = Math.max(...values);
-  const pad = 28;
-  drawGrid(ctx, width, height, pad);
-  series.forEach((item) => {
-    const itemValues = item.values || [];
-    if (!itemValues.length) {
-      return;
-    }
-    ctx.beginPath();
-    ctx.strokeStyle = item.color;
-    ctx.lineWidth = item.width;
-    itemValues.forEach((value, index) => {
-      const x = pad + (index / Math.max(itemValues.length - 1, 1)) * (width - pad * 2);
-      const y = height - pad - ((value - min) / Math.max(max - min, 1e-9)) * (height - pad * 2);
-      if (index === 0) {
-        ctx.moveTo(x, y);
-      } else {
-        ctx.lineTo(x, y);
-      }
-    });
-    ctx.stroke();
+  const values = series.flatMap(item=>item.values||[]).filter(v=>Number.isFinite(v));
+  if (!values.length) { drawEmpty(canvas,"Run a model to inspect generated paths"); return; }
+  let min=Math.min(...values),max=Math.max(...values);
+  if(max===min){min-=Math.max(1,Math.abs(min)*.01);max+=Math.max(1,Math.abs(max)*.01);}
+  const bounds=chartAxes(ctx,width,height,min,max,v=>fmt(v), "Preview sample", 0,
+    Math.max(...series.map(item=>item.values?.length||0))-1, v=>String(Math.round(v)));
+  series.forEach(item=>{
+    const data=item.values||[]; if(!data.length)return;
+    ctx.beginPath();ctx.strokeStyle=item.color;ctx.lineWidth=item.width;
+    let drawing=false;
+    data.forEach((value,i)=>{
+      if(!Number.isFinite(value)){drawing=false;return;}
+      const x=bounds.x(i),y=bounds.y(value);
+      if(!drawing){ctx.moveTo(x,y);drawing=true;}else ctx.lineTo(x,y);
+    });ctx.stroke();
   });
+  localLegend(canvas,series.filter(item=>item.values?.length));
 }
-
 function drawHistogram(canvas, series) {
-  const ctx = fitCanvas(canvas);
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  ctx.clearRect(0, 0, width, height);
-  const allX = series.flatMap((item) => item.data?.x || []);
-  const allY = series.flatMap((item) => item.data?.y || []);
-  if (!allX.length || !allY.length) {
-    drawEmpty(canvas, "Waiting for data");
-    return;
-  }
-  const minX = Math.min(...allX);
-  const maxX = Math.max(...allX);
-  const maxY = Math.max(...allY);
-  const pad = 28;
-  drawGrid(ctx, width, height, pad);
-  series.forEach((item, itemIndex) => {
-    const xValues = item.data?.x || [];
-    const yValues = item.data?.y || [];
-    ctx.fillStyle = item.color;
-    xValues.forEach((xValue, index) => {
-      const x = pad + ((xValue - minX) / Math.max(maxX - minX, 1e-9)) * (width - pad * 2);
-      const barHeight = (yValues[index] / Math.max(maxY, 1e-9)) * (height - pad * 2);
-      const barWidth = Math.max(2, (width - pad * 2) / Math.max(xValues.length, 1) / 1.4);
-      ctx.fillRect(x - barWidth / 2 + itemIndex * 1.5, height - pad - barHeight, barWidth, barHeight);
+  if (!canvas.clientWidth || !canvas.clientHeight) return;
+  const ctx=fitCanvas(canvas),width=canvas.clientWidth,height=canvas.clientHeight;
+  ctx.clearRect(0,0,width,height);
+  const xx=series.flatMap(item=>item.data?.x||[]).filter(v=>Number.isFinite(v));
+  const yy=series.flatMap(item=>item.data?.y||[]).filter(v=>Number.isFinite(v));
+  if(!xx.length||!yy.length){drawEmpty(canvas,"Run a model to inspect the distribution");return;}
+  let minX=Math.min(...xx),maxX=Math.max(...xx),maxY=Math.max(...yy);
+  if(minX===maxX){minX-=.01;maxX+=.01;}if(maxY<=0)maxY=1;
+  const bounds=chartAxes(ctx,width,height,0,maxY,v=>fmt(v),"Return / drawdown · density",minX,maxX,v=>pct(v));
+  series.forEach(item=>{
+    const xs=item.data?.x||[],ys=item.data?.y||[];
+    const binWidth=xs.length>1?Math.abs(bounds.x(xs[1])-bounds.x(xs[0])):8;
+    ctx.fillStyle=item.color;
+    xs.forEach((v,i)=>{
+      if(!Number.isFinite(v)||!Number.isFinite(ys[i]))return;
+      const x=bounds.x(v),y=bounds.y(ys[i]);
+      const x0=Math.max(bounds.left,x-binWidth*.46),x1=Math.min(bounds.right,x+binWidth*.46);
+      ctx.fillRect(x0,y,Math.max(1,x1-x0),Math.max(0,bounds.y(0)-y));
     });
   });
+  localLegend(canvas,series.filter(item=>item.data?.x?.length));
 }
-
-function drawGrid(ctx, width, height, pad) {
-  ctx.strokeStyle = themeColor("grid");
-  ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i += 1) {
-    const y = pad + (i / 4) * (height - pad * 2);
-    ctx.beginPath();
-    ctx.moveTo(pad, y);
-    ctx.lineTo(width - pad, y);
-    ctx.stroke();
-  }
+function chartAxes(ctx,width,height,minY,maxY,formatY,xName,minX,maxX,formatX) {
+  const left=54,right=width-16,top=16,bottom=height-44;
+  const x=v=>left+(v-minX)/(maxX-minX||1)*(right-left),y=v=>bottom-(v-minY)/(maxY-minY||1)*(bottom-top);
+  ctx.font="12px IBM Plex Sans, sans-serif";ctx.strokeStyle=themeColor("grid");ctx.fillStyle=themeColor("muted");ctx.lineWidth=1;
+  ctx.textBaseline="middle";ctx.textAlign="right";
+  for(let i=0;i<=4;i++){const value=minY+(maxY-minY)*i/4,py=y(value);ctx.beginPath();ctx.moveTo(left,py);ctx.lineTo(right,py);ctx.stroke();ctx.fillText(formatY(value),left-6,py);}
+  ctx.textAlign="center";ctx.textBaseline="top";
+  const ticks=width<370?3:5;
+  for(let i=0;i<=ticks;i++){const value=minX+(maxX-minX)*i/ticks;ctx.fillText(formatX(value),x(value),bottom+7);}
+  ctx.fillText(xName,(left+right)/2,height-16);
+  return {x,y,left,right};
 }
-
 function drawEmpty(canvas, text) {
-  const ctx = fitCanvas(canvas);
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = themeColor("muted");
-  const rootStyle = getComputedStyle(document.documentElement);
-  const fontSize = rootStyle.getPropertyValue("--text-sm").trim() || "0.8125rem";
-  const fontFamily = rootStyle.getPropertyValue("--font-body").trim() || "sans-serif";
-  ctx.font = `${fontSize} ${fontFamily}`;
-  ctx.textAlign = "center";
-  ctx.fillText(text, width / 2, height / 2);
+  if(!canvas.clientWidth||!canvas.clientHeight)return;
+  const ctx=fitCanvas(canvas),width=canvas.clientWidth,height=canvas.clientHeight;
+  ctx.clearRect(0,0,width,height);ctx.strokeStyle=themeColor("grid");ctx.lineWidth=1;
+  for(let i=1;i<=4;i++){const y=height*i/5;ctx.beginPath();ctx.moveTo(20,y);ctx.lineTo(width-20,y);ctx.stroke();}
+  ctx.fillStyle=themeColor("bg");ctx.fillRect(width*.08,height/2-20,width*.84,40);
+  ctx.fillStyle=themeColor("muted");ctx.font="13px IBM Plex Sans, sans-serif";
+  ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(text,width/2,height/2,width-36);
+  localLegend(canvas,[]);
 }
 
 function fitCanvas(canvas) {
@@ -889,6 +1538,7 @@ function fitCanvas(canvas) {
 }
 
 function resetOutputs() {
+  lastJob = null;
   metricStatus.textContent = "-";
   metricKs.textContent = "-";
   metricVol.textContent = "-";
@@ -926,6 +1576,7 @@ function setMessage(message) {
 }
 
 function fmt(value) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "-";
@@ -940,6 +1591,7 @@ function fmt(value) {
 }
 
 function pct(value) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "-";
@@ -948,11 +1600,17 @@ function pct(value) {
 }
 
 function money(value) {
+  if (value === null || value === undefined || value === "") return "—";
   const number = Number(value);
   if (!Number.isFinite(number)) {
     return "-";
   }
   return `$${number.toLocaleString(undefined, { maximumFractionDigits: 0 })}`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 }
 
 function labelize(value) {
@@ -967,7 +1625,7 @@ function palette(index) {
 
 function applyTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  localStorage.setItem("synthmarket-theme", theme);
+  try { localStorage.setItem("synthmarket-theme", theme); } catch (_) { /* storage unavailable */ }
   themeIcon.textContent = theme === "dark" ? "Light" : "Dark";
   themeToggle.setAttribute("aria-label", theme === "dark" ? "Switch to light mode" : "Switch to dark mode");
   window.dispatchEvent(new CustomEvent("synthmarket-theme-change", { detail: { theme } }));
@@ -982,6 +1640,10 @@ function alphaColor(name, alpha) {
   if (color.startsWith("oklch(") && color.endsWith(")")) {
     return `${color.slice(0, -1)} / ${alpha})`;
   }
+  if (/^#[0-9a-f]{6}$/i.test(color)) {
+    const rgb=color.slice(1).match(/.{2}/g).map(part=>parseInt(part,16));
+    return `rgba(${rgb.join(",")}, ${alpha})`;
+  }
   return color;
 }
 
@@ -989,3 +1651,5 @@ window.addEventListener("resize", redrawCharts);
 
 setActiveTab(document.querySelector(".tab-button.active")?.dataset.tabTarget || "dataTab");
 bootstrap();
+
+}

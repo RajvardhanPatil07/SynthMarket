@@ -47,3 +47,20 @@ def test_unknown_model_returns_404() -> None:
         },
     )
     assert response.status_code == 404
+
+
+def test_asgi_entrypoint_serves_atlas_without_local_job_routes():
+    from app import app
+
+    client = TestClient(app)
+    root = client.get("/")
+    assert root.status_code == 200 and "SynthMarket Atlas" in root.text
+    assert client.get("/research").content == root.content
+    assert client.get("/api/research/fixture").json()[0] == ["2020-01-01", 100.0]
+    assert client.post("/api/run", json={}).status_code == 404
+    assert client.get("/api/jobs/1").status_code == 404
+    response = client.post("/api/research/scenario", json={"seed": 7, "horizon": 12, "n_paths": 10})
+    assert response.status_code == 200
+    report = response.json()
+    assert report["experiment"]["seed"] == 7
+    assert len(report["result"]["equity_fan"]["p50"]) == 13

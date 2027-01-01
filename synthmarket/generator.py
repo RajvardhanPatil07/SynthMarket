@@ -34,7 +34,9 @@ class SyntheticMarketGenerator:
         self.start_volume = float(start_volume)
 
     @classmethod
-    def from_artifact(cls, artifact: TrainingArtifact, device: str = "auto") -> "SyntheticMarketGenerator":
+    def from_artifact(
+        cls, artifact: TrainingArtifact, device: str = "auto",
+    ) -> "SyntheticMarketGenerator | MultiAssetSyntheticMarketGenerator":
         if artifact.metadata.get("mode") == "correlated_multi_asset" or isinstance(artifact.start_close, dict):
             return MultiAssetSyntheticMarketGenerator.from_artifact(artifact, device=device)
         return cls(
@@ -52,7 +54,7 @@ class SyntheticMarketGenerator:
         path: Union[str, Path],
         device: str = "auto",
         map_location: Union[str, torch.device] = "cpu",
-    ) -> "SyntheticMarketGenerator":
+    ) -> "SyntheticMarketGenerator | MultiAssetSyntheticMarketGenerator":
         checkpoint = load_checkpoint_dict(path, map_location=map_location)
         if checkpoint.get("metadata", {}).get("mode") == "correlated_multi_asset" or isinstance(
             checkpoint.get("start_close"), dict
@@ -240,7 +242,9 @@ def _extract_asset_features(features: pd.DataFrame, asset: str) -> pd.DataFrame:
     return asset_features
 
 
-def load_checkpoint(path: Union[str, Path], device: str = "auto") -> SyntheticMarketGenerator:
+def load_checkpoint(
+    path: Union[str, Path], device: str = "auto",
+) -> SyntheticMarketGenerator | MultiAssetSyntheticMarketGenerator:
     """Convenience wrapper for ``SyntheticMarketGenerator.load_checkpoint``."""
 
     return SyntheticMarketGenerator.load_checkpoint(path, device=device)

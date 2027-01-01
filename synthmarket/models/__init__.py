@@ -1,20 +1,45 @@
 """Model architectures and statistical baselines used by SynthMarket."""
 
+from importlib import import_module
+from typing import Any
+
 from .base import ModelMetadata, SyntheticModel
-from .baselines import BlockBootstrapModel, GarchParameters, GaussianGarchModel
+from .baselines import (
+    BlockBootstrapModel,
+    GarchParameters,
+    GaussianGarchModel,
+    GJRGarchModel,
+    RegimeSwitchingModel,
+    StationaryBootstrapModel,
+    StudentGarchParameters,
+    StudentTGarchModel,
+)
+from .neural import ConditionalDiffusionModel, KronosModel, WGANModel
 from .registry import get_model, list_models, register_model
 
-try:
-    from .wgan import RecurrentCritic, RecurrentGenerator, WGANSequential
-except ImportError:  # pragma: no cover - torch is an optional import for baseline-only use
-    RecurrentCritic = None  # type: ignore[assignment,misc]
-    RecurrentGenerator = None  # type: ignore[assignment,misc]
-    WGANSequential = None  # type: ignore[assignment,misc]
+
+def __getattr__(name: str) -> Any:
+    """Preserve architecture exports without importing torch for CPU-only use."""
+    if name in {"RecurrentCritic", "RecurrentGenerator", "WGANSequential"}:
+        try:
+            return getattr(import_module(".wgan", __name__), name)
+        except ImportError:  # optional torch dependency
+            return None
+    raise AttributeError(name)
+
 
 __all__ = [
     "BlockBootstrapModel",
+    "ConditionalDiffusionModel",
+    "KronosModel",
+    "WGANModel",
     "GarchParameters",
     "GaussianGarchModel",
+    "GJRGarchModel",
+    "RegimeSwitchingModel",
+    "StationaryBootstrapModel",
+    "StudentGarchParameters",
+    "StudentTGarchModel",
     "ModelMetadata",
     "SyntheticModel",
     "RecurrentCritic",

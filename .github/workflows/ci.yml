@@ -9,6 +9,10 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
     strategy:
       fail-fast: false
       matrix:
@@ -22,12 +26,14 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - name: Install package
-        run: python -m pip install -U pip && python -m pip install -e ".[dev]"
+        run: |
+          python -m pip install -U pip
+          python -m pip install "torch>=2,<3" --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install -e ".[dev]"
       - name: Lint
         run: ruff check . --no-cache
       - name: Type check
         run: mypy synthmarket
-        continue-on-error: true
       - name: Tests with coverage
         run: python -m pytest -p no:cacheprovider --cov=synthmarket --cov-report=term-missing
       - name: Compile
@@ -41,7 +47,13 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install audit tool
-        run: python -m pip install -U pip-audit
+      - name: Install audit tool and declared runtime dependencies
+        run: |
+          python -m pip install -U pip-audit
+          python -c 'import tomllib; print(*tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"], sep="\n")' > "$RUNNER_TEMP/synthmarket-runtime.txt"
+          python -m pip install -r "$RUNNER_TEMP/synthmarket-runtime.txt"
       - name: Audit dependencies
-        run: pip-audit --strict
+        # Audit third-party distributions; SynthMarket itself is not published to PyPI.
+        run: |
+          cd "$RUNNER_TEMP"
+          pip-audit --strict

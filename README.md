@@ -6,7 +6,7 @@
 
 Synthetic market histories for strategy research, robustness testing, and backtest stress scenarios.
 
-SynthMarket is a local-first Python library and optional API/browser service for generating statistically plausible synthetic OHLCV market data. Its recurrent WGAN-GP can now be evaluated against built-in block-bootstrap and Gaussian GARCH(1,1) baselines through a common model registry. The project includes reproducible manifests, leakage-safe temporal validation, tail-risk and regime diagnostics, structural OHLCV validation, a CLI, benchmark helpers, and an optional FastAPI service.
+SynthMarket is a local-first Python library and optional API/browser service for generating statistically plausible synthetic OHLCV market data. Its recurrent WGAN-GP and optional neural adapters can be evaluated against six built-in statistical models using a chronological held-out protocol. The project includes reproducible manifests, leakage-safe temporal validation, tail-risk and regime diagnostics, structural OHLCV validation, a CLI, benchmark helpers, and an optional FastAPI service.
 
 > **Research software, not financial advice.** Synthetic data must not replace real out-of-sample validation and generated paths are not historical truth.
 
@@ -31,12 +31,14 @@ python -m pip install -U pip
 python -m pip install -e ".[dev]"
 ```
 
-For the API:
+For the lightweight API and hosted research UI (without PyTorch):
 
 ```bash
 python -m pip install -e ".[api]"
 uvicorn synthmarket.api:app --host 127.0.0.1 --port 8000
 ```
+
+For the local WGAN dashboard: `python -m pip install -e ".[neural]"` then `synthmarket-web`.
 
 For everything: `python -m pip install -e ".[all]"`.
 
@@ -80,23 +82,37 @@ python examples/benchmark_baselines.py
 python examples/benchmark_baselines.py --csv prices.csv
 ```
 
-Results on the included simulated volatility-clustering market (2,500 steps, 70/30 train/test, 50 paths, seed 7):
+The example now reports path-wise fidelity, held-out tail risk, regime behavior, correlation, memorization diagnostics, seed uncertainty and predictive utility. The default fixture is simulated, **not** a real-market benchmark. Supply a dated price CSV for a real-data comparison.
 
-| source | std | var_99 | es_97_5 | sq_autocorr_lag1 | sq_autocorr_lag5 |
-|---|---:|---:|---:|---:|---:|
-| held-out real | 0.01212 | 0.03050 | 0.03074 | 0.07339 | 0.11872 |
-| block-bootstrap | 0.01131 | 0.02618 | 0.02668 | 0.07170 | 0.04473 |
-| garch | 0.01106 | 0.02678 | 0.02743 | 0.14715 | 0.12864 |
+## Quant Research Lab
 
-The baselines closely reproduce held-out volatility and tail-loss scale; GARCH also reproduces longer-lag volatility clustering. They provide a transparent minimum bar for neural generators.
+Start the stateless CPU workspace locally:
+
+```bash
+python -m pip install -e ".[api]"
+uvicorn app:app --host 127.0.0.1 --port 8000
+```
+
+Open http://127.0.0.1:8000/ for four research tabs:
+
+- **Model Arena:** common chronological train/validation/test partitions, fixed training-only regime thresholds, path-aware diagnostics, two seeds and real-only/synthetic-only/combined predictive utility on real holdout.
+- **Scenario Studio:** hypothetical crash, volatility, co-movement and liquidity controls; equity fan and finite-grid reverse stress search.
+- **Strategy Stress Test:** next-open fills, fee/spread/slippage, prior-volume participation, partial fills, cash/holdings ledger, forward tests, parameter sensitivity and synthetic path robustness.
+- **Experiment Reports:** dataset fingerprints, effective parameters, seed, dependency metadata and downloadable JSON. No server-side persistence in hosted mode.
+
+Upload a CSV with an ascending unique `Date` column, 160–2,000 rows and up to six aligned asset close columns (positive and finite). For execution provide `Date,Open,High,Low,Close,Volume`. The built-in demo is simulated. See [Vercel deployment](docs/vercel.md) and [data catalog](docs/research-data.md).
 
 ## Model backends
 
-- **WGAN-GP** — recurrent GRU/LSTM neural baseline for single- and multi-asset sequences.
-- **Block bootstrap** — resamples contiguous blocks and preserves cross-feature dependence exactly.
-- **Gaussian GARCH(1,1)** — deterministic NumPy-only fitting with variance targeting for volatility clustering.
+- **Block / stationary bootstrap:** jointly resample historical features while preserving within-block dependence.
+- **Gaussian GARCH:** separate marginals; no cross-asset dependence guarantee.
+- **Correlated Student-t and GJR-GARCH:** heavy-tailed joint innovations, volatility persistence and asymmetric shocks (GJR).
+- **Regime switching:** training-derived empirical Markov states and joint residuals.
+- **WGAN-GP:** recurrent local neural generator, common fitted model checkpoint contract.
+- **Conditional diffusion:** compact trainable DDPM, fixed horizon and low/normal/high volatility conditioning. This is an original small baseline, not a reproduction of the published Diffusion-TS model.
+- **Kronos:** optional adapter for a caller-provided pinned official predictor. Requires verified pretraining cutoff no later than training end and strictly earlier than held-out start; individual draws are retained. No pretrained weights are bundled.
 
-Future registered backends can include TimeGAN, diffusion models, and temporal Transformers. Each should be evaluated with the same held-out protocol.
+Neural training is opt-in via `pip install -e ".[neural]"` (or `.[dev]`). Read [research workflow notes](docs/quant-research.md) for local examples, adapter assumptions and validation limitations.
 
 ## Evaluation protocol
 

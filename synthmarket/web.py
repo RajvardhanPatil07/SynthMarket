@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from .backtester import PortfolioSpec, run_portfolio_backtest, run_strategy_backtest
+from .data.versioning import build_manifest, dataframe_fingerprint
 from .data_utils import (
     MarketDataConfig,
     WindowConfig,
@@ -31,10 +32,13 @@ from .data_utils import (
     prepare_multi_asset_market_data,
 )
 from .evaluator import EvaluationReport, StylizedFactsEvaluator
+from .execution import ExecutionConfig, run_execution_backtest
+from .experiments.manifest import ExperimentManifest
 from .generator import MultiAssetSyntheticMarketGenerator, SyntheticMarketGenerator
 from .integrations import write_backtrader_csv_bundle, write_vectorbt_close_matrix_csv
 from .models.wgan import MultiAssetWGANConfig, WGANConfig
 from .multi_asset import evaluate_cross_asset_realism
+from .research import fixture_preview, run_research
 from .storage import DEFAULT_DB_PATH, SynthMarketStore
 from .strategies import (
     StrategySpec,
@@ -44,6 +48,7 @@ from .strategies import (
     strategy_summary,
 )
 from .trainer import TrainingConfig, WGANTrainer
+from .validation.temporal import chronological_split
 
 STATIC_DIR = Path(__file__).with_name("static")
 DEFAULT_OUTPUT_DIR = Path("artifacts") / "web"
@@ -139,7 +144,7 @@ def coerce_params(raw: dict[str, Any]) -> dict[str, Any]:
 
     strategy = _coerce_strategy(raw)
     portfolio = _coerce_portfolio(raw, tickers)
-    params = {
+    params: dict[str, Any] = {
         "ticker": tickers[0],
         "tickers": tickers,
         "ticker_text": ",".join(tickers),
@@ -161,6 +166,7 @@ def coerce_params(raw: dict[str, Any]) -> dict[str, Any]:
         "rebalance_frequency": portfolio.rebalance_frequency,
         "portfolio_weights": portfolio.weights,
         "device": str(raw.get("device", "cpu")),
+        "seed": _bounded_int(raw.get("seed", 42), "seed", 0, 2**32 - 2),
         "project_id": str(raw.get("project_id") or "") or None,
         "project_name": str(raw.get("project_name") or "Default Project"),
         "strategy_spec": strategy.to_dict(),
@@ -260,14 +266,35 @@ def run_pipeline(job: WebJob, store: Optional[SynthMarketStore] = None) -> None:
     else:
         real_ohlcv = fetch_yfinance_ohlcv(MarketDataConfig(ticker=params["ticker"], period=params["period"]))
 
-    _update(job, "running", "prepare", 0.18, "Preparing return features and training windows")
+    _update(job, "running", "prepare", 0.18, "Splitting history before fitting training features")
+    if is_multi_asset:
+        dates = real_ohlcv.index.get_level_values("date").unique().sort_values()
+        split = chronological_split(pd.DataFrame(index=dates), min_train_rows=params["window_size"] + 2)
+        dates_column = real_ohlcv.index.get_level_values("date")
+        train_ohlcv = real_ohlcv[dates_column.isin(split.train.index)]
+        test_ohlcv = real_ohlcv[dates_column.isin(split.test.index)]
+    else:
+        split = chronological_split(real_ohlcv, min_train_rows=params["window_size"] + 2)
+        train_ohlcv, test_ohlcv = split.train, split.test
+    dataset = build_manifest(
+        real_ohlcv, dataset_id=slug, version=dataframe_fingerprint(real_ohlcv)[:16],
+        source="yfinance", parameters={"period": params["period"]},
+    )
+    manifest = ExperimentManifest.from_dataset(
+        dataset, model="wgan-gp", seed=params["seed"],
+        parameters={**params, "split_sizes": split.sizes,
+                    "train_fingerprint": dataframe_fingerprint(train_ohlcv),
+                    "test_fingerprint": dataframe_fingerprint(test_ohlcv)},
+    )
+    manifest_path = output_dir / "experiment.json"
+    manifest_path.write_text(manifest.to_json(), encoding="utf-8")
     if is_multi_asset:
         prepared = prepare_multi_asset_market_data(
-            real_ohlcv,
+            train_ohlcv,
             WindowConfig(window_size=params["window_size"], stride=1),
         )
     else:
-        prepared = prepare_market_data(real_ohlcv, WindowConfig(window_size=params["window_size"], stride=1))
+        prepared = prepare_market_data(train_ohlcv, WindowConfig(window_size=params["window_size"], stride=1))
 
     _update(job, "running", "train", 0.32, f"Training WGAN-GP for {params['epochs']} epoch(s)")
     checkpoint_path = output_dir / f"{slug}_wgan.pt"
@@ -297,11 +324,13 @@ def run_pipeline(job: WebJob, store: Optional[SynthMarketStore] = None) -> None:
             n_critic=params["n_critic"],
             device=params["device"],
             checkpoint_path=checkpoint_path,
+            seed=params["seed"],
         ),
     )
     artifact = trainer.fit(prepared)
 
     _update(job, "running", "generate", 0.72, f"Generating {params['n_paths']} synthetic path(s)")
+    generator: MultiAssetSyntheticMarketGenerator | SyntheticMarketGenerator
     if is_multi_asset:
         generator = MultiAssetSyntheticMarketGenerator.from_artifact(artifact, device=params["device"])
     else:
@@ -313,14 +342,17 @@ def run_pipeline(job: WebJob, store: Optional[SynthMarketStore] = None) -> None:
     _update(job, "running", "evaluate", 0.86, "Evaluating stylized facts")
     if is_multi_asset:
         eval_asset = params["tickers"][0]
-        real_for_eval = real_ohlcv.xs(eval_asset, level="asset")
+        real_for_eval = test_ohlcv.xs(eval_asset, level="asset")
+        training_for_eval = train_ohlcv.xs(eval_asset, level="asset")
         synthetic_for_eval = synthetic.xs(eval_asset, level="asset")
     else:
-        real_for_eval = real_ohlcv
+        real_for_eval = test_ohlcv
+        training_for_eval = train_ohlcv
         synthetic_for_eval = synthetic
     evaluator = StylizedFactsEvaluator(
         real_ohlcv=real_for_eval,
         synthetic_ohlcv=synthetic_for_eval,
+        training_ohlcv=training_for_eval,
         max_lag=min(20, max(3, params["length"] // 10)),
         rolling_window=min(21, max(3, params["length"] // 6)),
     )
@@ -328,13 +360,22 @@ def run_pipeline(job: WebJob, store: Optional[SynthMarketStore] = None) -> None:
     plot_paths = evaluator.plot_all(output_dir / "plots")
     cross_asset_metrics: dict[str, Any] = {}
     if is_multi_asset:
-        cross_asset_metrics = evaluate_cross_asset_realism(real_ohlcv, synthetic)
+        cross_asset_metrics = evaluate_cross_asset_realism(test_ohlcv, synthetic)
 
     _update(job, "running", "backtest", 0.94, f"Stress-testing {strategy.name} across synthetic paths")
     if is_multi_asset:
         backtest_report = run_portfolio_backtest(synthetic, strategy=strategy, config=portfolio)
     else:
         backtest_report = run_strategy_backtest(synthetic, strategy=strategy, config=portfolio)
+    execution = run_execution_backtest(
+        synthetic, strategy=strategy,
+        config=ExecutionConfig(initial_cash=portfolio.initial_cash, fee_bps=portfolio.fee_bps,
+                               weights=portfolio.weights, rebalance_frequency=portfolio.rebalance_frequency),
+    )
+    execution_path = output_dir / "execution_path_results.csv"
+    execution.per_path.to_csv(execution_path)
+    execution_fills_path = output_dir / "execution_fills.csv"
+    execution.fills.to_csv(execution_fills_path)
     backtest_csv_path = output_dir / "backtest_results.csv"
     backtest_report.per_path.to_csv(backtest_csv_path)
     strategy_json_path = output_dir / "strategy.json"
@@ -344,20 +385,26 @@ def run_pipeline(job: WebJob, store: Optional[SynthMarketStore] = None) -> None:
 
     job.files = {
         "checkpoint": str(checkpoint_path),
+        "experiment_manifest": str(manifest_path),
         "synthetic_csv": str(csv_path),
         "backtest_csv": str(backtest_csv_path),
+        "execution_csv": str(execution_path),
+        "execution_fills": str(execution_fills_path),
         "strategy_json": str(strategy_json_path),
         "vectorbt_csv": str(vectorbt_csv_path),
         "backtrader_zip": str(backtrader_zip_path),
         **{name: str(path) for name, path in plot_paths.items()},
     }
     job.metrics = compact_metrics(report)
+    job.metrics["split"] = split.sizes
+    job.metrics["experiment"] = manifest.to_dict()
     if cross_asset_metrics:
         job.metrics["cross_asset"] = cross_asset_metrics
     job.warnings = list(report.warnings) + list(cross_asset_metrics.get("warnings", []))
     job.preview = build_preview(real_for_eval, synthetic_for_eval)
     job.preview["assets"] = list(params["tickers"])
     job.backtest = compact_backtest(backtest_report)
+    job.backtest["realistic_execution"] = json_safe(execution.aggregate)
     if store is not None:
         project_id = _resolve_project_id(store, params)
         store.save_run(
@@ -469,8 +516,16 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
             path = unquote(parsed.path)
             if path == "/":
                 self._serve_file(STATIC_DIR / "index.html", send_body=send_body)
+            elif path == "/research":
+                self._serve_file(STATIC_DIR / "research.html", send_body=send_body)
+            elif path == "/api/research/fixture":
+                self._json(fixture_preview())
             elif path.startswith("/static/"):
-                self._serve_file(STATIC_DIR / path.removeprefix("/static/"), send_body=send_body)
+                asset_path = (STATIC_DIR / path.removeprefix("/static/")).resolve()
+                if not asset_path.is_relative_to(STATIC_DIR.resolve()):
+                    self._json({"error": "not found"}, HTTPStatus.NOT_FOUND)
+                else:
+                    self._serve_file(asset_path, send_body=send_body)
             elif path == "/api/health":
                 self._json({"ok": True})
             elif path == "/api/strategies/templates":
@@ -506,6 +561,18 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:  # noqa: N802 - stdlib handler API.
             parsed = urlparse(self.path)
+            if parsed.path.startswith("/api/research/"):
+                try:
+                    size = int(self.headers.get("Content-Length", 0))
+                    if size < 0 or size > 600_000:
+                        raise ValueError("Research request too large.")
+                    payload = self._read_json()
+                    result = run_research(parsed.path.rsplit("/", 1)[-1], payload)
+                except (ValueError, TypeError, KeyError, OverflowError) as exc:
+                    self._json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+                    return
+                self._json(result)
+                return
             if parsed.path == "/api/run":
                 try:
                     payload = self._read_json()
@@ -599,7 +666,10 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
 
         def _read_json(self) -> dict[str, Any]:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            return json.loads(body.decode("utf-8") or "{}")
+            payload = json.loads(body.decode("utf-8") or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("Request body must be a JSON object.")
+            return payload
 
         def _serve_file(self, path: Path, send_body: bool = True) -> None:
             resolved = path.resolve()
@@ -620,13 +690,14 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
                 with resolved.open("rb") as file:
                     self.wfile.write(file.read())
 
-        def _json(self, payload: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
+        def _json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
             body = json.dumps(json_safe(payload), allow_nan=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
 
     return SynthMarketHandler
 
@@ -661,8 +732,7 @@ def main() -> None:
         fallback_port = find_available_port(args.host, args.port + 1)
         server = ThreadingHTTPServer((args.host, fallback_port), make_handler(manager))
 
-    host, port = server.server_address
-    print(f"SynthMarket web dashboard running at http://{host}:{port}")
+    print(f"SynthMarket web dashboard running at http://{args.host}:{server.server_port}")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -695,7 +765,9 @@ def find_available_port(host: str, start_port: int, attempts: int = 100) -> int:
 def _bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
     try:
         parsed = int(value)
-    except (TypeError, ValueError) as exc:
+        if isinstance(value, bool) or float(value) != parsed:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{name} must be an integer.") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}.")
@@ -705,7 +777,9 @@ def _bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
 def _bounded_float(value: Any, name: str, minimum: float, maximum: float) -> float:
     try:
         parsed = float(value)
-    except (TypeError, ValueError) as exc:
+        if isinstance(value, bool) or not np.isfinite(parsed):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{name} must be numeric.") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}.")

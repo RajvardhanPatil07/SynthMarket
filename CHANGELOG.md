@@ -31,3 +31,12 @@ All notable changes to SynthMarket are documented here. This project follows Kee
 ## [0.1.0]
 
 - Initial recurrent WGAN-GP research pipeline.
+
+## Unreleased
+
+- Leakage-safe model arena; train-only dashboard scaling and held-out diagnostics.
+- Stationary bootstrap, correlated Student-t/GJR-GARCH, empirical regime-switching.
+- Local fitted WGAN, conditional DDPM and optional pinned Kronos adapters.
+- Scenario and reverse stress research; causal execution, walk-forward and overfit diagnostics.
+- Immutable data catalog, stable experiment configuration hashes, external export adapters.
+- Stateless Vercel-compatible CPU research dashboard and downloadable reports.

@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Synthetic market research, model fidelity, scenario analysis and systematic strategy stress testing.">
+  <link rel="icon" href="/static/assets/brand.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <title>SynthMarket Atlas · Quant Research Lab</title>
+</head>
+<body>
+<a class="skip-link" href="#research-main">Skip to workspace</a>
+<main class="research-shell terminal-shell" id="researchWorkspace">
+  <header class="mast">
+    <a class="terminal-brand" href="/research"><img src="/static/assets/brand.svg" alt=""><span>SynthMarket<small>Atlas</small></span></a>
+    <nav class="terminal-tabs research-tabs tabs" role="tablist" aria-label="Research workflows" aria-orientation="horizontal">
+      <button type="button" class="tab-button active" role="tab" id="arenaTab" aria-selected="true" aria-controls="arenaPanel" data-research-tab="arenaPanel" tabindex="0"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#flask"></use></svg><span>Model Arena</span></button><button type="button" class="tab-button" role="tab" id="scenarioTab" aria-selected="false" aria-controls="scenarioPanel" data-research-tab="scenarioPanel" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#chart-arcs"></use></svg><span>Scenario Studio</span></button><button type="button" class="tab-button" role="tab" id="executionTab" aria-selected="false" aria-controls="executionPanel" data-research-tab="executionPanel" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#activity"></use></svg><span>Strategy Stress Test</span></button><button type="button" class="tab-button" role="tab" id="reportsTab" aria-selected="false" aria-controls="reportsPanel" data-research-tab="reportsPanel" tabindex="-1"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#file-analytics"></use></svg><span>Experiment Reports</span></button>
+    </nav>
+    <div class="utilities"><span class="env-label">CPU workspace</span><button type="button" id="researchTheme" class="icon-button theme-button" aria-label="Toggle color theme">Dark</button></div>
+  </header>
+  <div class="terminal-content" id="research-main">
+    <div class="terminal-body">
+      <section class="page-intro">
+        <div><h1 id="researchTitle">Model Arena</h1><p id="researchDescription"></p></div>
+        <a class="setup-jump" href="#settings">Setup ↓</a>
+        <div class="dataset-controls"><label class="upload-button secondary-button"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#upload"></use></svg> <span>Upload CSV</span><input type="file" id="researchCsv" accept=".csv,text/csv" aria-label="Upload research CSV"></label>
+          <button type="button" id="resetDataset" class="secondary-button">Use demo</button>
+        </div>
+        </section>
+      <section class="dataset-strip" aria-label="Dataset and reproducibility">
+        <div class="dataset-source"><span class="dataset-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#database"></use></svg></span><div><span class="field-caption">Dataset</span><strong id="dataStatus" role="status">Simulated demo selected</strong><small id="dataMeta">420 observations · OHLCV · synthetic fixture</small></div></div>
+        <details class="dataset-help"><summary>Dataset requirements &amp; privacy</summary><p>160–2000 observations, dated aligned close columns (up to six assets) or Date, Open, High, Low, Close, Volume for execution. Maximum 512 KB. Data is sent with each research request; the server does not persist it. Avoid sensitive datasets on shared deployments.</p></details>
+      </section>
+      <div class="lab-grid" id="labGrid" data-view="arenaPanel">
+        <div class="lab-settings" id="settings">
+          <label class="seed-control">Random seed<input type="number" id="researchSeed" required value="42" min="0" max="4294967294" step="1"></label>
+          <section class="panel config-panel" id="arenaPanel" role="tabpanel" aria-labelledby="arenaTab">
+            <div class="panel-heading"><div><h2>Experiment setup</h2><p>Choose the models to compare.</p></div><span class="panel-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#adjustments"></use></svg></span></div>
+            <form id="arenaForm">
+              <fieldset class="research-models"><legend>Candidate models <span id="modelCount" role="status">3 / 4 selected</span></legend><label class="model-choice"><input type="checkbox" name="models" value="block-bootstrap" checked><span class="model-copy"><strong>Block bootstrap</strong><small>Resampled contiguous returns</small></span><span class="model-type">Resampling</span></label><label class="model-choice"><input type="checkbox" name="models" value="stationary-bootstrap" checked><span class="model-copy"><strong>Stationary bootstrap</strong><small>Variable-length blocks</small></span><span class="model-type">Resampling</span></label><label class="model-choice"><input type="checkbox" name="models" value="garch"><span class="model-copy"><strong>Gaussian GARCH</strong><small>Independent marginals</small></span><span class="model-type">Volatility</span></label><label class="model-choice"><input type="checkbox" name="models" value="student-t-garch" checked><span class="model-copy"><strong>Student-t GARCH</strong><small>Correlated, heavy-tailed returns</small></span><span class="model-type">Volatility</span></label><label class="model-choice"><input type="checkbox" name="models" value="gjr-garch"><span class="model-copy"><strong>GJR-GARCH</strong><small>Correlated, asymmetric volatility</small></span><span class="model-type">Volatility</span></label><label class="model-choice"><input type="checkbox" name="models" value="regime-switching"><span class="model-copy"><strong>Regime switching</strong><small>State-dependent returns</small></span><span class="model-type">Regimes</span></label></fieldset>
+              <div class="form-divider"></div>
+              <div class="research-grid"><label>Paths per seed<input type="number" name="n_paths" value="12" min="2" max="30" required></label><div class="static-field"><span>Seed replicates</span><strong>2</strong></div></div>
+              <p class="field-note">Identical chronological split and seeds for each candidate. Neural training and external weights are local-only.</p>
+              <button class="primary-button run-research" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#player-play"></use></svg> Run model arena</button>
+            </form>
+          </section>
+          <section class="panel config-panel" id="scenarioPanel" role="tabpanel" aria-labelledby="scenarioTab" hidden>
+            <div class="panel-heading"><div><h2>Scenario assumptions</h2><p>Define a hypothetical stress environment.</p></div><span class="panel-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#adjustments"></use></svg></span></div>
+            <form id="scenarioForm">
+              <h3 class="form-group-title">Simulation</h3>
+              <div class="research-grid"><label>Horizon (bars)<input type="number" name="horizon" value="30" min="5" max="120" required></label><label>Paths<input type="number" name="n_paths" value="100" min="10" max="160" required></label></div>
+              <h3 class="form-group-title">Market shock</h3>
+              <div class="research-grid">
+                <label>Crash fraction<input type="number" name="crash_fraction" value=".20" min="0" max=".8" step=".01" required><small>0.20 = 20%</small></label>
+                <label>Volatility multiplier<input type="number" name="volatility_multiplier" value="1.5" min=".25" max="3" step=".05" required><small>1 = unchanged</small></label>
+                <label>Crisis correlation<input type="number" name="crisis_correlation" value=".5" min="0" max="1" step=".05" required></label>
+                <label>Liquidity fraction<input type="number" name="liquidity_fraction" value=".5" min=".05" max="1" step=".05" required></label>
+                <label class="span-two">Regime<select name="regime"><option value="all">All</option><option value="low_vol">Low volatility</option><option value="medium_vol">Normal volatility</option><option value="high_vol">High volatility</option></select></label>
+              </div>
+              <button class="primary-button run-research" type="submit" value="scenario"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#player-play"></use></svg> Generate scenarios</button>
+              <div class="form-divider"></div><h3 class="form-group-title">Reverse stress test</h3>
+              <div class="research-grid"><label>Target drawdown<input type="number" name="target_drawdown" value=".20" min=".01" max=".9" step=".01" required></label><label>Required breach fraction<input type="number" name="breach_probability" value=".5" min=".05" max="1" step=".05" required></label></div>
+              <p class="field-note">Finite shock grid; results are hypothetical, not forecasts.</p>
+              <button class="secondary-button run-research" type="submit" value="reverse">Find reverse stress threshold</button>
+            </form>
+          </section>
+          <section class="panel config-panel" id="executionPanel" role="tabpanel" aria-labelledby="executionTab" hidden>
+            <div class="panel-heading"><div><h2>Execution assumptions</h2><p>Configure realistic transaction constraints.</p></div><span class="panel-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#adjustments"></use></svg></span></div>
+            <form id="executionForm">
+              <h3 class="form-group-title">Transaction cost (basis points)</h3>
+              <div class="research-grid"><label>Fee (bps)<input type="number" name="fee_bps" value="1" min="0" max="100" step=".1" required></label><label>Spread (bps)<input type="number" name="spread_bps" value="2" min="0" max="200" step=".1" required></label><label>Slippage (bps)<input type="number" name="slippage_bps" value="2" min="0" max="200" step=".1" required></label><label>Max volume participation<input type="number" name="max_participation" value=".1" min=".001" max="1" step=".001" required><small>0.10 = 10% of bar volume</small></label></div>
+              <div class="form-divider"></div>
+              <div class="execution-method"><strong>Walk-forward evaluation</strong><span>Training-window SMA selection</span><span>Next-bar fills and cash ledger</span><span>Independent synthetic OHLCV paths</span></div>
+              <p class="field-note">Requires full OHLCV. Synthetic volume and fills are hypothetical.</p>
+              <button class="primary-button run-research" type="submit"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#player-play"></use></svg> Run execution research</button>
+            </form>
+          </section>
+          <section class="panel config-panel" id="reportsPanel" role="tabpanel" aria-labelledby="reportsTab" hidden>
+            <div class="panel-heading"><div><h2>Session reports</h2><p>Open earlier results or export reproducible data.</p></div><span class="panel-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#file-analytics"></use></svg></span></div>
+            <div id="researchHistory" class="research-results"></div>
+            <p class="field-note">Reports are retained until this tab is reloaded or closed. Download JSON to keep dataset, split, parameters and metrics.</p>
+          </section>
+        </div>
+        <section class="panel result-panel" id="resultsPanel" tabindex="-1" aria-label="Research output" aria-busy="false">
+          <div class="panel-heading result-heading"><div><h2 id="resultTitle">Research output</h2><p id="resultSubtitle">Compare on unseen data before making a model choice.</p></div><div class="result-actions"><span id="researchStatus" class="run-status" role="status" data-state="idle">Ready to run</span><button class="secondary-button export-button" type="button" id="downloadResearch" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#download"></use></svg> <span>Export JSON</span></button></div></div>
+          <div id="researchEmpty" class="research-empty">
+            <div class="empty-top"><div><h3 id="emptyTitle">Simulated market fixture</h3><p id="emptyDescription">Deterministic demo close series, rebased to 100. No real market data.</p></div><span class="quiet-chip" id="datasetTag">420 bars</span></div>
+            <div id="fixtureChart" class="fixture-chart">
+              <div class="quote" hidden>
+                <div><strong id="closeValue"></strong><span id="closeDelta"></span><small id="closeDate" role="status"></small></div>
+                <div class="ranges" role="group" aria-label="Inspect a chronological split">
+                  <button type="button" aria-pressed="true">All</button>
+                  <button type="button" aria-pressed="false">Training</button>
+                  <button type="button" aria-pressed="false">Validation</button>
+                  <button type="button" aria-pressed="false">Test</button>
+                </div>
+              </div>
+              <canvas hidden id="price" tabindex="0" role="img" aria-label="Rebased simulated close by bar. Use arrows for one bar, Page Up or Page Down for ten, Home or End for the boundaries."></canvas>
+              <svg role="img" aria-label="Simulated close series. Vertical markers show training, validation and held-out test boundaries." viewBox="0 0 780 258"><use href="/static/assets/demo-fixture.svg#fixture"></use></svg></div>
+            <div id="methodGraphic" class="method-graphic"></div>
+            <div class="empty-footer"><span class="empty-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#flask"></use></svg></span><div><strong id="emptyAction">Run a benchmark to compare model fidelity</strong><p id="emptyDetail">The output will include held-out distribution errors, tail risk, volatility clustering and cross-asset dependence.</p></div></div>
+          </div>
+          <div id="researchLoading" class="research-loading" hidden><div class="skeleton-line"></div><div class="skeleton-chart"></div><div class="skeleton-line"></div><p>Computing research on the selected dataset…</p></div>
+          <div id="researchOutput" class="research-results" hidden></div>
+          <div id="researchChartWrap" class="chart-surface" hidden><div class="chart-head"><div><h3 id="researchChartTitle">Scenario distribution</h3><p id="researchChartDescription">Equity quantiles across simulated paths</p></div><span id="chartReadout" class="chart-readout" role="status"></span></div><canvas id="researchChart" role="img" aria-label="Research chart" tabindex="0"></canvas><div id="chartLegend" class="chart-legend"></div></div>
+          <div id="researchComparison" class="research-results" hidden></div>
+          <div id="researchDetails" class="research-details" hidden></div>
+        </section>
+      </div>
+      <footer class="terminal-footer"><div class="nav-footer">
+      <div class="runtime-card"><span class="runtime-indicator"></span><div><strong>Statistical engine</strong><small>CPU · On-demand compute</small></div></div>
+      <a class="nav-source" href="https://github.com/RajvardhanPatil07/SynthMarket" target="_blank" rel="noopener noreferrer"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#code"></use></svg><span>Source &amp; documentation</span></a>
+      <p>Research only. No live orders.</p>
+    </div>
+  <span>Session research · Results stay in this browser tab</span><span>Reproducible simulation · Synthetic data does not predict investment returns.</span><span>Quant Research Lab / v0.3</span></footer>
+    </div>
+  </div>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

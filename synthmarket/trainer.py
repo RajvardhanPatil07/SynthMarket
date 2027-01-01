@@ -161,21 +161,52 @@ class WGANTrainer:
         self.model_config = model_config or WGANConfig()
         self.training_config = training_config or TrainingConfig()
         self.device = resolve_device(self.training_config.device)
+        set_seed(self.training_config.seed, deterministic=self.training_config.deterministic)
         self.model = WGANSequential(self.model_config).to(self.device)
         self.history = TrainingHistory()
 
     def fit(self, prepared: PreparedData) -> TrainingArtifact:
         """Train on prepared sliding windows and return a generation artifact."""
 
+        self.fit_windows(prepared.windows)
+        feature_columns = list(prepared.scaled_features.columns) or list(FEATURE_COLUMNS)
+        metadata = dict(getattr(prepared, "metadata", {}) or {})
+        start_close: Any = metadata.get("start_close_by_asset")
+        start_volume: Any = metadata.get("start_volume_by_asset")
+        if start_close is None:
+            start_close = float(prepared.raw_ohlcv["Close"].iloc[-1])
+        if start_volume is None:
+            start_volume = float(prepared.raw_ohlcv["Volume"].iloc[-1])
+        artifact = TrainingArtifact(
+            model=self.model,
+            model_config=self.model_config,
+            training_config=self.training_config,
+            scaler=prepared.scaler,
+            feature_columns=feature_columns,
+            start_close=start_close,
+            start_volume=start_volume,
+            history=self.history,
+            metadata=metadata,
+        )
+        if self.training_config.checkpoint_path is not None:
+            artifact.save_checkpoint(self.training_config.checkpoint_path)
+        return artifact
+
+
+    def fit_windows(self, windows: np.ndarray) -> TrainingHistory:
+        """Train on already prepared, chronological-partition-safe feature windows."""
         set_seed(self.training_config.seed, deterministic=self.training_config.deterministic)
-        windows = prepared.windows
+        self.history = TrainingHistory()
         if windows.ndim != 3:
-            raise ValueError("prepared.windows must have shape (n_windows, sequence_length, n_features).")
+            raise ValueError("windows must have shape (n_windows, sequence_length, n_features).")
         if windows.shape[-1] != self.model_config.feature_dim:
             raise ValueError(
                 "Model feature_dim="
                 f"{self.model_config.feature_dim} does not match data feature_dim={windows.shape[-1]}."
             )
+
+        if not windows.size or not np.isfinite(windows).all():
+            raise ValueError("Training windows must be nonempty and finite.")
 
         dataset = TimeSeriesWindowDataset(windows)
         batch_size = min(self.training_config.batch_size, len(dataset))
@@ -267,28 +298,7 @@ class WGANTrainer:
             averaged = {key: float(np.nanmean(values)) if values else np.nan for key, values in epoch_metrics.items()}
             self.history.append(epoch, averaged)
 
-        feature_columns = list(prepared.scaled_features.columns) or list(FEATURE_COLUMNS)
-        metadata = dict(getattr(prepared, "metadata", {}) or {})
-        start_close: Any = metadata.get("start_close_by_asset")
-        start_volume: Any = metadata.get("start_volume_by_asset")
-        if start_close is None:
-            start_close = float(prepared.raw_ohlcv["Close"].iloc[-1])
-        if start_volume is None:
-            start_volume = float(prepared.raw_ohlcv["Volume"].iloc[-1])
-        artifact = TrainingArtifact(
-            model=self.model,
-            model_config=self.model_config,
-            training_config=self.training_config,
-            scaler=prepared.scaler,
-            feature_columns=feature_columns,
-            start_close=start_close,
-            start_volume=start_volume,
-            history=self.history,
-            metadata=metadata,
-        )
-        if self.training_config.checkpoint_path is not None:
-            artifact.save_checkpoint(self.training_config.checkpoint_path)
-        return artifact
+        return self.history
 
 
 def resolve_device(device: str) -> torch.device:

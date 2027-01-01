@@ -26,7 +26,12 @@ class SyntheticModel(Protocol):
     metadata: ModelMetadata
 
     def fit(self, windows: np.ndarray, **kwargs: Any) -> Any:
-        """Fit the model on an array shaped ``(N, T, F)``."""
+        """Fit on chronological ``(T, F)`` data or distinct ``(N, T, F)`` windows.
+
+        Statistical backends must not treat transitions between supplied
+        windows as chronological observations. Fit on raw training rows
+        instead of overlapping windows when possible.
+        """
         ...
 
     def generate(self, n_paths: int, length: int, **kwargs: Any) -> np.ndarray:

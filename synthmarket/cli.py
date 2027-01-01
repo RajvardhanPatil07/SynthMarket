@@ -84,7 +84,8 @@ def _handle_generate(args: argparse.Namespace) -> dict[str, object]:
     returns = returns_from_close(close)
     if len(returns) < 30:
         raise ValueError("At least 30 historical returns are required to fit a baseline model.")
-    if args.model not in {"block-bootstrap", "garch"}:
+    if args.model not in {"block-bootstrap", "garch", "stationary-bootstrap", "student-t-garch",
+                          "gjr-garch", "regime-switching"}:
         raise ValueError(f"Model '{args.model}' is not supported by this CLI workflow.")
     model = get_model(args.model)
     model.fit(returns.reshape(1, -1, 1))

@@ -66,3 +66,31 @@ def test_compact_backtest_payload_contains_summary_rows() -> None:
     assert "equity_preview" in payload
     assert "return_histogram" in payload
     assert payload["per_path"][0]["path_id"] == 0
+
+
+def test_pipeline_uses_training_only_and_held_out_report(monkeypatch, tmp_path):
+    import json
+
+    from synthmarket.research import sample_market
+    from synthmarket.web import WebJob, run_pipeline
+
+    source = sample_market()
+    monkeypatch.setattr("synthmarket.web.fetch_yfinance_ohlcv", lambda _: source)
+    params = coerce_params({"epochs": 1, "window_size": 8, "hidden_dim": 8, "n_paths": 2, "length": 20,
+                            "batch_size": 32})
+    job = WebJob(job_id="split-test", params=params, output_dir=str(tmp_path))
+    run_pipeline(job)
+    manifest = json.loads((tmp_path / "experiment.json").read_text())
+    assert job.status == "succeeded"
+    assert job.metrics["split"] == {"train": 294, "validation": 63, "test": 63}
+    assert manifest["parameters"]["train_fingerprint"] != manifest["parameters"]["test_fingerprint"]
+    assert "realistic_execution" in job.backtest
+    assert (tmp_path / "execution_fills.csv").exists()
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("epochs", 1.9), ("seed", True), ("n_paths", float("inf")), ("fee_bps", "NaN"), ("initial_cash", False),
+])
+def test_invalid_numeric_inputs_fail_before_starting_a_job(name, value):
+    with pytest.raises(ValueError, match=name):
+        coerce_params({name: value})

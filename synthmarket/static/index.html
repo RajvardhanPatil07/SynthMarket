@@ -3,93 +3,33 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <link rel="icon" href="data:," />
+    <link rel="icon" href="/static/assets/brand.svg" type="image/svg+xml" />
     <title>SynthMarket · Research Workspace</title>
     <link rel="stylesheet" href="/static/styles.css" />
   </head>
   <body>
-    <main class="shell">
-      <section class="hero-shell" aria-label="SynthMarket research workspace">
-        <img class="hero-image" src="/static/assets/hero-market-glass.png" alt="" aria-hidden="true" />
-        <div class="hero-noise" aria-hidden="true"></div>
-        <div class="hero-content">
-          <header class="app-header">
-            <div class="brand">
-              <span id="healthDot" class="health-dot" aria-hidden="true"></span>
-              <div>
-                <h1>SynthMarket</h1>
-                <p id="runMessage" role="status" aria-live="polite">Research workspace ready.</p>
-              </div>
-            </div>
-            <div class="run-actions">
-              <button id="themeToggle" class="icon-button" type="button" aria-label="Toggle dark mode">
-                <span id="themeIcon">Dark</span>
-              </button>
-              <div id="statusBadge" class="status-badge idle" role="status" aria-live="polite">Idle</div>
-              <button id="runButton" class="primary-button" form="runForm" type="submit">Run model</button>
-            </div>
-          </header>
-
-          <div class="hero-grid">
-            <div class="hero-copy">
-              <span class="hero-kicker">Local runtime · research workspace</span>
-              <h2>Configure the model. Inspect every path.</h2>
-              <p>
-                Generate correlated OHLCV, define a strategy, evaluate stylized facts, and stress-test the portfolio
-                from one reproducible run.
-              </p>
-              <div class="hero-chip-row" aria-label="Core capabilities">
-                <span class="glass-chip">Correlated OHLCV</span>
-                <span class="glass-chip">Strategy specs</span>
-                <span class="glass-chip">Backtest exports</span>
-              </div>
-            </div>
-
-            <aside class="mirror-console" aria-label="Research pipeline overview">
-              <div class="console-topline">
-                <span>Run Desk</span>
-                <strong>Ready</strong>
-              </div>
-              <div class="console-chart" aria-hidden="true">
-                <span style="--height: 36%"></span>
-                <span style="--height: 54%"></span>
-                <span style="--height: 42%"></span>
-                <span style="--height: 72%"></span>
-                <span style="--height: 61%"></span>
-                <span style="--height: 84%"></span>
-                <span style="--height: 58%"></span>
-                <span style="--height: 68%"></span>
-                <span style="--height: 46%"></span>
-                <span style="--height: 76%"></span>
-                <span style="--height: 64%"></span>
-                <span style="--height: 88%"></span>
-              </div>
-              <div class="console-rows">
-                <article>
-                  <span>Generator</span>
-                  <strong>Correlated WGAN</strong>
-                  <em>Multi-asset paths</em>
-                </article>
-                <article>
-                  <span>Evaluator</span>
-                  <strong>Stylized facts</strong>
-                  <em>KS, tails, clustering</em>
-                </article>
-                <article>
-                  <span>Backtest</span>
-                  <strong>Portfolio stress</strong>
-                  <em>Worst-path ranking</em>
-                </article>
-              </div>
-            </aside>
-          </div>
+    <main class="shell local-terminal">
+      <header class="local-topbar">
+        <a class="terminal-brand" href="/"><img src="/static/assets/brand.svg" alt=""><span>SynthMarket<small>Neural research workspace</small></span></a>
+        <div class="run-actions"><a class="secondary-button" href="/research">Quant Research Lab</a>
+          <button id="themeToggle" class="icon-button" type="button" aria-label="Toggle dark mode"><span id="themeIcon">Dark</span></button>
+          <div id="statusBadge" class="status-badge idle" role="status" aria-live="polite">Idle</div>
+          <button id="runButton" class="primary-button" form="runForm" type="submit">Run model</button>
+        </div>
+      </header>
+      <section class="local-intro">
+        <div><h1>Neural workbench</h1><p>Train WGAN-GP generators, validate synthetic price paths, and stress-test strategies.</p><p class="local-health"><span id="healthDot" class="health-dot" aria-hidden="true"></span><span id="runMessage" role="status" aria-live="polite">Research workspace ready.</span></p></div>
+        <div class="local-pipeline" role="img" aria-label="Process: observed market data, neural model, synthetic paths, evaluation and backtest.">
+          <div><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#database"></use></svg><strong>Data</strong></div>
+          <div><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#cpu"></use></svg><strong>WGAN-GP</strong></div>
+          <div><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#layers-intersect"></use></svg><strong>Paths</strong></div>
+          <div><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#activity"></use></svg><strong>Validate</strong></div>
         </div>
       </section>
-
       <section class="market-strip" aria-label="Research workflow summary">
         <article>
           <span>Generator</span>
-          <strong>Correlated WGAN</strong>
+          <strong id="generatorLabel">Correlated WGAN</strong>
         </article>
         <article>
           <span>Strategy</span>
@@ -105,15 +45,15 @@
         </article>
       </section>
 
-      <nav class="tabs" aria-label="Workflow" role="tablist">
-        <button class="tab-button active" id="dataTabButton" type="button" role="tab" aria-controls="dataTab" aria-selected="true" tabindex="0" data-tab-target="dataTab">Data</button>
-        <button class="tab-button" id="trainTabButton" type="button" role="tab" aria-controls="trainTab" aria-selected="false" tabindex="-1" data-tab-target="trainTab">Train</button>
-        <button class="tab-button" id="generateTabButton" type="button" role="tab" aria-controls="generateTab" aria-selected="false" tabindex="-1" data-tab-target="generateTab">Generate</button>
-        <button class="tab-button" id="strategyTabButton" type="button" role="tab" aria-controls="strategyTab" aria-selected="false" tabindex="-1" data-tab-target="strategyTab">Strategy</button>
-        <button class="tab-button" id="evaluateTabButton" type="button" role="tab" aria-controls="evaluateTab" aria-selected="false" tabindex="-1" data-tab-target="evaluateTab">Evaluate</button>
-        <button class="tab-button" id="backtestTabButton" type="button" role="tab" aria-controls="backtestTab" aria-selected="false" tabindex="-1" data-tab-target="backtestTab">Backtest</button>
-        <button class="tab-button" id="projectsTabButton" type="button" role="tab" aria-controls="projectsTab" aria-selected="false" tabindex="-1" data-tab-target="projectsTab">Projects</button>
-        <button class="tab-button" id="compareTabButton" type="button" role="tab" aria-controls="compareTab" aria-selected="false" tabindex="-1" data-tab-target="compareTab">Compare</button>
+      <nav class="tabs local-tabs" aria-label="Workflow" role="tablist">
+        <button class="tab-button active" id="dataTabButton" type="button" role="tab" aria-controls="dataTab" aria-selected="true" tabindex="0" data-tab-target="dataTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#database"></use></svg><span>Data</span></button>
+        <button class="tab-button" id="trainTabButton" type="button" role="tab" aria-controls="trainTab" aria-selected="false" tabindex="-1" data-tab-target="trainTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#cpu"></use></svg><span>Train</span></button>
+        <button class="tab-button" id="generateTabButton" type="button" role="tab" aria-controls="generateTab" aria-selected="false" tabindex="-1" data-tab-target="generateTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#layers-intersect"></use></svg><span>Generate</span></button>
+        <button class="tab-button" id="strategyTabButton" type="button" role="tab" aria-controls="strategyTab" aria-selected="false" tabindex="-1" data-tab-target="strategyTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#adjustments"></use></svg><span>Strategy</span></button>
+        <button class="tab-button" id="evaluateTabButton" type="button" role="tab" aria-controls="evaluateTab" aria-selected="false" tabindex="-1" data-tab-target="evaluateTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#chart-line"></use></svg><span>Evaluate</span></button>
+        <button class="tab-button" id="backtestTabButton" type="button" role="tab" aria-controls="backtestTab" aria-selected="false" tabindex="-1" data-tab-target="backtestTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#activity"></use></svg><span>Backtest</span></button>
+        <button class="tab-button" id="projectsTabButton" type="button" role="tab" aria-controls="projectsTab" aria-selected="false" tabindex="-1" data-tab-target="projectsTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#folder"></use></svg><span>Projects</span></button>
+        <button class="tab-button" id="compareTabButton" type="button" role="tab" aria-controls="compareTab" aria-selected="false" tabindex="-1" data-tab-target="compareTab"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#git-compare"></use></svg><span>Compare</span></button>
       </nav>
 
       <form id="runForm" class="content-grid">
@@ -121,9 +61,10 @@
           <section id="dataTab" class="tab-panel active" role="tabpanel" aria-labelledby="dataTabButton">
             <div class="panel">
               <div class="panel-heading">
-                <h2>Data</h2>
+                <h2>Market data</h2>
                 <span>Market source</span>
               </div>
+              <p class="field-note">Select the input series and market history before configuring the model. Presets populate training and generation defaults.</p>
               <div class="preset-row">
                 <button type="button" class="preset-button" data-preset="fast">Fast Smoke</button>
                 <button type="button" class="preset-button" data-preset="balanced">Balanced</button>
@@ -165,7 +106,7 @@
           <section id="trainTab" class="tab-panel" role="tabpanel" aria-labelledby="trainTabButton">
             <div class="panel">
               <div class="panel-heading">
-                <h2>Train</h2>
+                <h2>Training configuration</h2>
                 <span>WGAN-GP controls</span>
               </div>
               <div class="field-grid">
@@ -204,7 +145,7 @@
           <section id="generateTab" class="tab-panel" role="tabpanel" aria-labelledby="generateTabButton">
             <div class="panel">
               <div class="panel-heading">
-                <h2>Generate</h2>
+                <h2>Path configuration</h2>
                 <span>Synthetic paths</span>
               </div>
               <div class="field-grid compact">
@@ -261,7 +202,7 @@
             <div class="panel">
               <div class="panel-heading">
                 <h2>Advanced Python</h2>
-                <span>Staged placeholder</span>
+                <span>Notes only · execution disabled</span>
               </div>
               <textarea
                 id="advancedCode"
@@ -454,7 +395,7 @@
               <div id="compareSelector" class="compare-selector"></div>
               <div class="builder-actions">
                 <button id="compareButton" class="preset-button" type="button">Compare Selected</button>
-                <span id="compareStatus" class="inline-status">Select at least two runs</span>
+                <span id="compareStatus" role="status" class="inline-status">Select at least two runs</span>
               </div>
             </div>
             <div class="panel table-panel">

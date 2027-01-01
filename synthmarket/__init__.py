@@ -1,6 +1,7 @@
 """SynthMarket: reproducible synthetic financial time-series research tools."""
 
 from .backtester import BacktestReport, PortfolioSpec, SMACrossoverConfig, run_portfolio_backtest, run_sma_crossover
+from .data.catalog import DatasetCatalog
 from .data.versioning import DatasetManifest, build_manifest, dataframe_fingerprint
 from .evaluation import (
     UtilityComparison,
@@ -13,8 +14,7 @@ from .evaluation import (
     transition_matrix,
     value_at_risk,
 )
-from .experiments.manifest import ExperimentManifest, current_git_commit
-from .generator import MultiAssetSyntheticMarketGenerator, SyntheticMarketGenerator
+from .experiments.manifest import ExperimentManifest, current_git_commit, environment_versions, seed_everything
 from .models import (
     BlockBootstrapModel,
     GaussianGarchModel,
@@ -25,14 +25,31 @@ from .models import (
     register_model,
 )
 from .strategies import StrategySpec, list_strategy_templates, make_strategy_spec
-from .trainer import TrainingArtifact, TrainingConfig, TrainingHistory, WGANTrainer
 from .validation import OhlcValidationReport, TemporalSplit, chronological_split, validate_ohlcv
 
 __version__ = "0.3.0"
 
+# Keep the published imports compatible without loading PyTorch on hosted requests.
+def __getattr__(name: str):
+    from importlib import import_module
+
+    neural = {
+        "MultiAssetSyntheticMarketGenerator": "generator",
+        "SyntheticMarketGenerator": "generator",
+        "TrainingArtifact": "trainer",
+        "TrainingConfig": "trainer",
+        "TrainingHistory": "trainer",
+        "WGANTrainer": "trainer",
+    }
+    if name in neural:
+        return getattr(import_module(f".{neural[name]}", __name__), name)
+    raise AttributeError(name)
+
+
 __all__ = [
     "BacktestReport",
     "BlockBootstrapModel",
+    "DatasetCatalog",
     "DatasetManifest",
     "ExperimentManifest",
     "GaussianGarchModel",
@@ -55,6 +72,7 @@ __all__ = [
     "classify_volatility_regimes",
     "compare_tail_risk",
     "current_git_commit",
+    "environment_versions",
     "dataframe_fingerprint",
     "expected_shortfall",
     "get_model",
@@ -66,6 +84,7 @@ __all__ = [
     "register_model",
     "run_portfolio_backtest",
     "run_sma_crossover",
+    "seed_everything",
     "tail_risk_report",
     "transition_matrix",
     "validate_ohlcv",
