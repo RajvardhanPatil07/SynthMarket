@@ -54,6 +54,13 @@ def sample_market() -> pd.DataFrame:
     }, index=pd.bdate_range("2020-01-01", periods=n, name="Date"))
 
 
+def fixture_preview() -> list[tuple[str, float]]:
+    """Expose exactly the demo close series, rebased to its first observation."""
+    close = sample_market()["Close"]
+    first = float(close.iloc[0])
+    return [(date.date().isoformat(), float(value) / first * 100) for date, value in close.items()]
+
+
 def read_research_data(csv_text: str | None) -> tuple[pd.DataFrame, pd.DataFrame, str]:
     """Accept dated aligned closes or actual single-asset OHLCV without silently filling data."""
     if csv_text is None or not csv_text.strip():

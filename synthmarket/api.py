@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .models.registry import get_model, list_models
-from .research import STATISTICAL_MODELS, run_research
+from .research import STATISTICAL_MODELS, fixture_preview, run_research
 
 API_VERSION = "0.3.0"
 MAX_PATHS = 100
@@ -72,6 +72,10 @@ def create_app() -> Any:
             "seed": request.seed,
             "paths": prices.tolist(),
         }
+
+    @application.get("/api/research/fixture")
+    def preview() -> list[tuple[str, float]]:
+        return fixture_preview()
 
     @application.post("/api/research/{tool}")
     def research(tool: str, payload: dict[str, Any]) -> dict[str, Any]:
