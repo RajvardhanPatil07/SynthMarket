@@ -193,12 +193,18 @@ function setupResearchWorkspace() {
   const price = $("price");
   let bars = [], from = 0, to = 419, cursor = to;
   function setupFixture() {
-    fetch("/api/research/fixture").then(response => response.json()).then(rows => {
-      if (rows.length !== 420) return;
+    fetch("/api/research/fixture").then(response => {
+      if (!response.ok) throw new Error("Fixture unavailable");
+      return response.json();
+    }).then(rows => {
+      if (!Array.isArray(rows) || rows.length !== 420 || !rows.every(row =>
+        Array.isArray(row) && typeof row[0] === "string" && Number.isFinite(row[1]) && row[1] > 0
+      ) || !price.getContext("2d")) return;
       bars = rows;
       $("fixtureChart").querySelector("svg").setAttribute("hidden", "");
       document.querySelector(".quote").hidden = price.hidden = false;
-      new ResizeObserver(paintFixture).observe(price);
+      if (typeof ResizeObserver === "function") new ResizeObserver(paintFixture).observe(price);
+      else window.addEventListener("resize", paintFixture);
       paintFixture();
     }).catch(() => { /* The static SVG is already visible. */ });
     const buttons = [...document.querySelectorAll(".ranges button")];
@@ -237,7 +243,7 @@ function setupResearchWorkspace() {
     ctx.scale(scale, scale);
     const values = bars.slice(from,to+1).map(row => row[1]);
     const step = values.length > 100 ? 10 : 5;
-    const low = (to-from === 419 ? 70 : Math.floor(Math.min(...values)/step)*step), high = Math.ceil(Math.max(...values)/step)*step;
+    const low = (to-from === 419 ? 70 : Math.floor(Math.min(...values)/step)*step), high = Math.max(low + step, Math.ceil(Math.max(...values)/step)*step);
     const x = i => 17 + (w-63)*(i-from)/(to-from);
     const y = v => 15 + (h-47)*(high-v)/(high-low);
     ctx.font = "12px IBM Plex Sans, sans-serif";
