@@ -146,6 +146,7 @@ function setupResearchWorkspace() {
   function refreshReportContext() {
     const notice = $("previousRunNotice");
     if(!notice||!report||activeView==="reportsPanel") return;
+    if (errors.has(activeView)) return;
     const used=reportInputs.get(report), now=inputSnapshot($(formByTool[report.tool]));
     notice.hidden=!used || (used.csv===now.csv && used.seed===now.seed && used.values===now.values);
   }
@@ -343,9 +344,19 @@ function setupResearchWorkspace() {
       setStatus("Running research…", "running"); return;
     }
     const item = activeView === "reportsPanel" ? history[0] : latest.get(activeView);
-    if (item) { show(item); setStatus("Complete", "complete"); }
+    if (item) {
+      show(item);
+      setStatus("Complete", "complete");
+    }
     else { showEmpty(); setStatus("Ready to run"); }
-    if (errors.has(activeView)) setStatus(errors.get(activeView),"error");
+    if (errors.has(activeView)) {
+      setStatus(errors.get(activeView),"error");
+      if (item) {
+        const notice = $("previousRunNotice");
+        notice.textContent = "The latest request failed. The report and export still show the last completed run.";
+        notice.hidden = false;
+      }
+    }
   }
   function show(item) {
     report = item; selectedPoint = null;
