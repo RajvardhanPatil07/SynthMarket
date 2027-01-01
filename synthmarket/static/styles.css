@@ -1627,3 +1627,28 @@ table { font-variant-numeric: tabular-nums; }
   border-right: var(--rule);
 }
 .result-table-wrap:focus-visible { outline: 2px solid var(--color-focus-outer); outline-offset: 2px; }
+
+/* Quant Validation & Risk Lab extends the approved Atlas workspace. */
+.research-shell .mast { flex-wrap: wrap; }
+.research-shell .research-tabs { order: 3; width: 100%; justify-content: flex-start; gap: 4px; }
+.research-shell .research-tabs .tab-button { flex: 0 0 auto; }
+.research-shell .config-panel form > label, .research-shell #reportsPanel > label {
+  display: grid; gap: 6px; margin-block: 8px; min-width: 0;
+}
+.report-library-actions { display: grid; gap: 8px; margin-block: 12px; }
+.report-library-actions .upload-button { justify-content: center; }
+.report-library-actions button, #compareReports { white-space: normal; }
+#reportCompareOutput { margin-top: 12px; overflow-wrap: anywhere; }
+.quality-list { padding-inline-start: 22px; line-height: 1.65; }
+@media(max-width: 560px) {
+  .research-shell .research-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .research-shell .research-tabs .tab-button { width: 100%; }
+  .research-shell .dataset-controls { flex-wrap: wrap; }
+}
+@media(min-width: 561px) {
+  .research-shell .research-tabs { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); overflow: visible; }
+  .research-shell .research-tabs .tab-button { min-width: 0; width: 100%; justify-content: center; white-space: normal; min-height: 39px; }
+}
+@media(min-width: 561px) and (max-width: 900px) {
+  .research-shell .research-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}

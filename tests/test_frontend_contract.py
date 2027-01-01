@@ -29,7 +29,7 @@ class PageParser(HTMLParser):
 
 
 def test_redesigned_pages_preserve_tabs_and_unique_controls():
-    for name, count in (("research.html", 4), ("index.html", 8)):
+    for name, count in (("research.html", 10), ("index.html", 8)):
         parser = PageParser()
         parser.feed((STATIC / name).read_text())
         assert len(parser.ids) == len(set(parser.ids))
