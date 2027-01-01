@@ -1454,3 +1454,13 @@ table { font-variant-numeric: tabular-nums; }
 .local-terminal .outputs #outputHint { overflow-wrap: anywhere; max-width: 100%; line-height: 1.35; }
 .local-terminal .outputs .actions { display: grid; gap: 8px; }
 .local-terminal .outputs .actions a { width: 100%; justify-content: flex-start; overflow-wrap: anywhere; white-space: normal; }
+@media(max-width:685px) {
+  .local-topbar .run-actions { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr); gap: 7px; }
+  .local-topbar .run-actions > * { width: 100%; min-width: 0; min-height: 40px; text-align: center; justify-content: center; }
+  .local-topbar .run-actions .status-badge { padding: 6px 11px; }
+  .local-terminal .market-strip strong { white-space: normal; overflow-wrap: anywhere; }
+}
+@media(max-width:365px) {
+  .dataset-controls .upload-button { white-space: nowrap; padding-inline: 7px; }
+  .dataset-controls .upload-button .ui-icon { width: 16px; flex-basis: 16px; }
+}
