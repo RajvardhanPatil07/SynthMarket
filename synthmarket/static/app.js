@@ -809,6 +809,8 @@ form.addEventListener("submit", async (event) => {
     setBusy(false);
     setStatus("failed");
     setMessage(error.message);
+    pathHint.textContent = "Run failed";
+    drawAllEmpty("Correct the run settings and retry");
   }
 });
 
@@ -937,6 +939,12 @@ function renderJob(job) {
   }
   if (job.files && Object.keys(job.files).length) {
     renderFiles(job);
+  }
+  if (job.status === "failed") {
+    pathHint.textContent = "Run failed";
+    redrawCharts();
+  } else if (job.stage === "saved_backtest") {
+    pathHint.textContent = "Saved run · Download the synthetic CSV for paths";
   }
   renderWarnings(job.warnings || []);
 }
@@ -1402,6 +1410,14 @@ function drawEquityChart(backtest) {
 }
 
 function redrawCharts() {
+  if (["running", "queued"].includes(lastJob?.status) || (!lastJob && runButton.disabled)) {
+    drawAllEmpty("Training in progress");
+    return;
+  }
+  if (lastJob?.status === "failed") {
+    drawAllEmpty("Run failed. Check the status message.");
+    return;
+  }
   if (!lastJob) {
     drawAllEmpty();
     return;
@@ -1514,6 +1530,7 @@ function fitCanvas(canvas) {
 }
 
 function resetOutputs() {
+  lastJob = null;
   metricStatus.textContent = "-";
   metricKs.textContent = "-";
   metricVol.textContent = "-";
