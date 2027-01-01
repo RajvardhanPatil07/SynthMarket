@@ -95,7 +95,7 @@ warn_unused_ignores = true
 warn_redundant_casts = true
 
 [tool.vercel]
-entrypoint = "app.py"
+entrypoint = "app:app"
 
 
 [[tool.mypy.overrides]]

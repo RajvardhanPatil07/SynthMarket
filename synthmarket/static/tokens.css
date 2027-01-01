@@ -1,60 +1,64 @@
-/* Hallmark · tokens: Cobalt Workbench · anchor hue: 258 · modes: light + dark */
+/* SynthMarket research terminal · graphite and mineral green */
+
+@font-face {
+  font-family: "IBM Plex Sans";
+  src: url("/static/assets/ibm-plex-sans-latin.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
-
-  --color-paper: oklch(98.5% 0.004 250);
-  --color-surface: oklch(99.2% 0.003 250);
-  --color-surface-2: oklch(96.5% 0.006 250);
-  --color-surface-3: oklch(93.5% 0.008 250);
-  --color-ink: oklch(21% 0.02 258);
-  --color-ink-2: oklch(31% 0.018 258);
-  --color-muted: oklch(46% 0.015 258);
-  --color-rule: oklch(87% 0.01 252);
-  --color-rule-strong: oklch(72% 0.014 252);
-  --color-accent: oklch(48% 0.19 258);
-  --color-accent-hover: oklch(43% 0.17 258);
-  --color-accent-soft: oklch(94% 0.035 258);
-  --color-accent-ink: oklch(98% 0.006 250);
-  --color-focus: oklch(18% 0.045 258);
-  --color-focus-inner: var(--color-paper);
-  --color-focus-outer: var(--color-ink);
-  --color-positive: oklch(42% 0.12 155);
-  --color-positive-soft: oklch(94% 0.035 155);
-  --color-warning: oklch(42% 0.11 72);
-  --color-warning-soft: oklch(95% 0.04 72);
-  --color-negative: oklch(46% 0.16 25);
-  --color-negative-soft: oklch(95% 0.035 25);
-  --color-overlay: oklch(16% 0.018 258 / 0.55);
-  --color-shadow: oklch(20% 0.02 258 / 0.06);
-
-  --chart-bg: oklch(99.2% 0.003 250);
-  --chart-grid: oklch(89% 0.009 252);
-  --chart-text: oklch(21% 0.02 258);
-  --chart-muted: oklch(46% 0.015 258);
-  --chart-accent: oklch(54% 0.19 258);
-  --chart-positive: oklch(48% 0.13 155);
-  --chart-danger: oklch(52% 0.18 25);
-  --chart-series-1: oklch(54% 0.19 258);
-  --chart-series-2: oklch(61% 0.14 239);
-  --chart-series-3: oklch(47% 0.1 278);
-  --chart-series-4: oklch(62% 0.11 205);
-  --chart-series-5: oklch(43% 0.07 258);
-  --chart-series-6: oklch(67% 0.09 250);
-  --chart-series-7: oklch(57% 0.1 295);
-  --chart-series-8: oklch(52% 0.08 190);
-
-  --font-display: "DIN Alternate", "Arial Narrow", ui-sans-serif, sans-serif;
-  --font-body: "Avenir Next", Avenir, "Segoe UI", ui-sans-serif, sans-serif;
+  --color-paper: #f3f5f4;
+  --color-surface: #ffffff;
+  --color-surface-2: #f4f6f5;
+  --color-surface-3: #e9eeeb;
+  --color-ink: #1c2623;
+  --color-ink-2: #34443e;
+  --color-muted: #586b62;
+  --color-rule: #dce4df;
+  --color-rule-strong: #b7c7bd;
+  --color-accent: #176b50;
+  --color-accent-hover: #10563f;
+  --color-accent-soft: #e3f2eb;
+  --color-accent-ink: #ffffff;
+  --color-focus: #176b50;
+  --color-focus-inner: var(--color-surface);
+  --color-focus-outer: var(--color-accent);
+  --color-positive: #167052;
+  --color-positive-soft: #e7f3ed;
+  --color-warning: #8a580d;
+  --color-warning-soft: #fff3dc;
+  --color-negative: #b1423a;
+  --color-negative-soft: #faeae8;
+  --color-overlay: #19251f99;
+  --color-shadow: #1d3a2a0c;
+  --chart-bg: #ffffff;
+  --chart-grid: #e3eae5;
+  --chart-text: #1c2623;
+  --chart-muted: #586b62;
+  --chart-accent: #176b50;
+  --chart-positive: #167052;
+  --chart-danger: #b1423a;
+  --chart-series-1: #176b50;
+  --chart-series-2: #527fa7;
+  --chart-series-3: #9475a7;
+  --chart-series-4: #ae7b39;
+  --chart-series-5: #435f54;
+  --chart-series-6: #709b85;
+  --chart-series-7: #b4826a;
+  --chart-series-8: #385477;
+  --font-display: var(--font-body);
+  --font-body: "IBM Plex Sans", "Segoe UI", sans-serif;
   --font-mono: "SFMono-Regular", "Cascadia Code", "Roboto Mono", ui-monospace, monospace;
-
-  --text-xs: 0.6875rem;
-  --text-sm: 0.8125rem;
+  --text-xs: .75rem;
+  --text-sm: .875rem;
   --text-base: 1rem;
   --text-md: 1.125rem;
   --text-lg: 1.375rem;
   --text-xl: 1.75rem;
   --text-display: clamp(1.75rem, 3vw, 2.75rem);
-
   --space-3xs: 0.125rem;
   --space-2xs: 0.25rem;
   --space-xs: 0.5rem;
@@ -63,69 +67,84 @@
   --space-lg: 1.5rem;
   --space-xl: 2.5rem;
   --space-2xl: 4rem;
-
   --radius-xs: 2px;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
   --radius-round: 999px;
   --rule-thin: 1px;
-  --control-height: 2.75rem;
-  --page-max: 96rem;
-
+  --control-height: 2.625rem;
+  --page-max: 105rem;
   --shadow-whisper: 0 1px 2px var(--color-shadow);
-
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-micro: 120ms;
   --dur-short: 220ms;
   --dur-long: 420ms;
-
   --z-base: 1;
   --z-raised: 10;
   --z-sticky: 200;
+  --color-nav: #182522;
+  --color-nav-ink: #f0f5f1;
+  --color-nav-muted: #b2c0b7;
+  --color-nav-rule: #34433c;
+  --color-nav-selected: #30483c;
+  --color-nav-selected-ink: #e0f3e8;
+  --color-nav-accent: #87c6a7;
+  --chart-validation: #9aaebe;
+  --chart-test: #687d91;
+  --chart-training: #679b82;
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-
-  --color-paper: oklch(14% 0.014 258);
-  --color-surface: oklch(17% 0.016 258);
-  --color-surface-2: oklch(20% 0.017 258);
-  --color-surface-3: oklch(24% 0.019 258);
-  --color-ink: oklch(94% 0.008 250);
-  --color-ink-2: oklch(84% 0.01 250);
-  --color-muted: oklch(69% 0.014 252);
-  --color-rule: oklch(29% 0.02 258);
-  --color-rule-strong: oklch(43% 0.024 258);
-  --color-accent: oklch(68% 0.15 258);
-  --color-accent-hover: oklch(75% 0.13 258);
-  --color-accent-soft: oklch(23% 0.05 258);
-  --color-accent-ink: oklch(15% 0.02 258);
+  --color-paper: #17201e;
+  --color-surface: #202b27;
+  --color-surface-2: #26332d;
+  --color-surface-3: #2e3e35;
+  --color-ink: #eaf2ed;
+  --color-ink-2: #d9e5dc;
+  --color-muted: #a7baac;
+  --color-rule: #37483e;
+  --color-rule-strong: #54695a;
+  --color-accent: #86c9a7;
+  --color-accent-hover: #a7dabc;
+  --color-accent-soft: #2b4737;
+  --color-accent-ink: #12241b;
   --color-focus: oklch(88% 0.045 258);
-  --color-positive: oklch(68% 0.11 155);
-  --color-positive-soft: oklch(22% 0.04 155);
-  --color-warning: oklch(76% 0.11 72);
-  --color-warning-soft: oklch(24% 0.04 72);
-  --color-negative: oklch(70% 0.14 25);
-  --color-negative-soft: oklch(24% 0.045 25);
-  --color-overlay: oklch(8% 0.016 258 / 0.72);
-  --color-shadow: oklch(7% 0.018 258 / 0.35);
-
-  --chart-bg: oklch(17% 0.016 258);
-  --chart-grid: oklch(28% 0.019 258);
-  --chart-text: oklch(94% 0.008 250);
-  --chart-muted: oklch(69% 0.014 252);
-  --chart-accent: oklch(68% 0.15 258);
-  --chart-positive: oklch(68% 0.11 155);
-  --chart-danger: oklch(70% 0.14 25);
-  --chart-series-1: oklch(68% 0.15 258);
-  --chart-series-2: oklch(72% 0.11 239);
-  --chart-series-3: oklch(67% 0.1 278);
-  --chart-series-4: oklch(74% 0.09 205);
-  --chart-series-5: oklch(61% 0.08 258);
-  --chart-series-6: oklch(78% 0.07 250);
-  --chart-series-7: oklch(71% 0.09 295);
-  --chart-series-8: oklch(69% 0.075 190);
+  --color-positive: #8bd2ad;
+  --color-positive-soft: #2b4033;
+  --color-warning: #f0c680;
+  --color-warning-soft: #4b3c28;
+  --color-negative: #f2a59a;
+  --color-negative-soft: #4d322f;
+  --color-overlay: #101712b0;
+  --color-shadow: #10171266;
+  --chart-bg: #202b27;
+  --chart-grid: #39473f;
+  --chart-text: #eaf2ed;
+  --chart-muted: #a7baac;
+  --chart-accent: #86c9a7;
+  --chart-positive: #8bd2ad;
+  --chart-danger: #f2a59a;
+  --chart-series-1: #86c9a7;
+  --chart-series-2: #9bbde2;
+  --chart-series-3: #c2a6d8;
+  --chart-series-4: #e3b575;
+  --chart-series-5: #aabfb3;
+  --chart-series-6: #699c7e;
+  --chart-series-7: #dcaa91;
+  --chart-series-8: #8aa5ca;
+  --color-focus-outer: var(--color-accent);
+  --color-nav: #131d19;
+  --color-nav-ink: #f0f5f1;
+  --color-nav-muted: #a7baac;
+  --color-nav-rule: #2b3c32;
+  --color-nav-selected: #30483c;
+  --color-nav-selected-ink: #e0f3e8;
+  --color-nav-accent: #87c6a7;
+  --chart-validation: #7c91a4;
+  --chart-test: #a3b9d0;
+  --chart-training: #679b82;
 }
