@@ -1315,18 +1315,23 @@ async function compareSelectedRuns() {
     return;
   }
   compareStatus.textContent = "Comparing…";
-  const response = await fetch("/api/compare", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ run_ids: runIds }),
-  });
-  const payload = await response.json();
-  if (!response.ok) {
-    compareStatus.textContent = payload.error || "Unable to compare";
-    return;
+  compareButton.disabled = true;
+  renderCompareRows([]);
+  try {
+    const response = await fetch("/api/compare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run_ids: runIds }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to compare");
+    renderCompareRows(payload.comparison?.runs || []);
+    compareStatus.textContent = `${payload.comparison?.count || 0} run(s) compared`;
+  } catch (error) {
+    compareStatus.textContent = `Comparison failed. Retry when connected. ${error.message}`;
+  } finally {
+    compareButton.disabled = false;
   }
-  renderCompareRows(payload.comparison?.runs || []);
-  compareStatus.textContent = `${payload.comparison?.count || 0} run(s) compared`;
 }
 
 function renderCompareRows(rows) {
