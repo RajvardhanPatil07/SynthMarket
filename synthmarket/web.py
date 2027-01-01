@@ -765,7 +765,9 @@ def find_available_port(host: str, start_port: int, attempts: int = 100) -> int:
 def _bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
     try:
         parsed = int(value)
-    except (TypeError, ValueError) as exc:
+        if isinstance(value, bool) or float(value) != parsed:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{name} must be an integer.") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}.")
@@ -775,7 +777,9 @@ def _bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
 def _bounded_float(value: Any, name: str, minimum: float, maximum: float) -> float:
     try:
         parsed = float(value)
-    except (TypeError, ValueError) as exc:
+        if isinstance(value, bool) or not np.isfinite(parsed):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{name} must be numeric.") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}.")

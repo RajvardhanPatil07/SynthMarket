@@ -86,3 +86,11 @@ def test_pipeline_uses_training_only_and_held_out_report(monkeypatch, tmp_path):
     assert manifest["parameters"]["train_fingerprint"] != manifest["parameters"]["test_fingerprint"]
     assert "realistic_execution" in job.backtest
     assert (tmp_path / "execution_fills.csv").exists()
+
+
+@pytest.mark.parametrize(("name", "value"), [
+    ("epochs", 1.9), ("seed", True), ("n_paths", float("inf")), ("fee_bps", "NaN"), ("initial_cash", False),
+])
+def test_invalid_numeric_inputs_fail_before_starting_a_job(name, value):
+    with pytest.raises(ValueError, match=name):
+        coerce_params({name: value})
