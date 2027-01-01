@@ -86,7 +86,17 @@
           <div id="researchEmpty" class="research-empty">
             <div class="empty-top"><div><h3 id="emptyTitle">Simulated market fixture</h3><p id="emptyDescription">Deterministic demo close series, rebased to 100. No real market data.</p></div><span class="quiet-chip" id="datasetTag">420 bars</span></div>
             <div id="fixtureChart" class="fixture-chart">
-<svg role="img" aria-label="Simulated close series. Vertical markers show training, validation and held-out test boundaries." viewBox="0 0 780 258"><use href="/static/assets/demo-fixture.svg#fixture"></use></svg></div>
+              <div class="quote" hidden>
+                <div><strong id="closeValue"></strong><span id="closeDelta"></span><small id="closeDate" role="status"></small></div>
+                <div class="ranges" role="group" aria-label="Inspect a chronological split">
+                  <button type="button" aria-pressed="true">All</button>
+                  <button type="button" aria-pressed="false">Training</button>
+                  <button type="button" aria-pressed="false">Validation</button>
+                  <button type="button" aria-pressed="false">Test</button>
+                </div>
+              </div>
+              <canvas hidden id="price" tabindex="0" role="img" aria-label="Rebased simulated close by bar. Use arrow keys to inspect values."></canvas>
+              <svg role="img" aria-label="Simulated close series. Vertical markers show training, validation and held-out test boundaries." viewBox="0 0 780 258"><use href="/static/assets/demo-fixture.svg#fixture"></use></svg></div>
             <div id="methodGraphic" class="method-graphic"></div>
             <div class="empty-footer"><span class="empty-icon"><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#flask"></use></svg></span><div><strong id="emptyAction">Run a benchmark to compare model fidelity</strong><p id="emptyDetail">The output will include held-out distribution errors, tail risk, volatility clustering and cross-asset dependence.</p></div></div>
           </div>

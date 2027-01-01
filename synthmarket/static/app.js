@@ -80,6 +80,7 @@ function setupResearchWorkspace() {
     themeButton.textContent = value === "dark" ? "Light" : "Dark";
     themeButton.setAttribute("aria-label", value === "dark" ? "Switch to light theme" : "Switch to dark theme");
     drawChart();
+    paintFixture();
   }
   let initial = "light";
   try { initial = localStorage.getItem("synthmarket-theme") || "light"; } catch (_) { /* storage unavailable */ }
@@ -187,6 +188,82 @@ function setupResearchWorkspace() {
     });
     return box;
   }
+  // Generated from sample_market().Close, indexed to the first close.
+  // Keep the original static plot available if the data asset fails to load.
+  const price = $("price");
+  let bars = [], from = 0, to = 419, cursor = to;
+  function setupFixture() {
+    fetch("/api/research/fixture").then(response => response.json()).then(rows => {
+      if (rows.length !== 420) return;
+      bars = rows;
+      $("fixtureChart").querySelector("svg").setAttribute("hidden", "");
+      document.querySelector(".quote").hidden = price.hidden = false;
+      new ResizeObserver(paintFixture).observe(price);
+      paintFixture();
+    }).catch(() => { /* The static SVG is already visible. */ });
+    const buttons = [...document.querySelectorAll(".ranges button")];
+    buttons.forEach((button, i) => button.addEventListener("click", () => {
+      [from,to] = [[0,419],[0,293],[294,356],[357,419]][i];
+      buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+      cursor = to;
+      paintFixture();
+    }));
+    price.addEventListener("pointermove", event => {
+      const fraction = (event.clientX - price.getBoundingClientRect().left - 17) / (price.clientWidth - 63);
+      cursor = Math.max(from, Math.min(to, Math.round(from + (to - from) * fraction)));
+      paintFixture();
+    });
+    price.addEventListener("pointerleave", () => { cursor = to; paintFixture(); });
+  }
+  function paintFixture() {
+    if (!bars.length || !price.clientWidth) return;
+    const [date,value] = bars[cursor], change = value / bars[from][1] - 1;
+    $("closeValue").textContent = value.toFixed(2);
+    $("closeDelta").textContent = (change > 0 ? "+" : "") + (change * 100).toFixed(2) + "%";
+    $("closeDelta").style.color = change < 0 ? "var(--color-negative)" : "var(--color-positive)";
+    $("closeDate").textContent = date + "   ·   Bar " + (cursor + 1) + "   ·   Change since bar " + (from + 1);
+    const w = price.clientWidth, h = price.clientHeight, scale = Math.min(devicePixelRatio || 1, 2);
+    price.width = w * scale;
+    price.height = h * scale;
+    const ctx = price.getContext("2d"), style = getComputedStyle(document.documentElement);
+    const color = key => style.getPropertyValue("--chart-" + key).trim();
+    ctx.scale(scale, scale);
+    const values = bars.slice(from,to+1).map(row => row[1]);
+    const step = values.length > 100 ? 10 : 5;
+    const low = (to-from === 419 ? 70 : Math.floor(Math.min(...values)/step)*step), high = Math.ceil(Math.max(...values)/step)*step;
+    const x = i => 17 + (w-63)*(i-from)/(to-from);
+    const y = v => 15 + (h-47)*(high-v)/(high-low);
+    ctx.font = "12px IBM Plex Sans, sans-serif";
+    ctx.fillStyle = color("muted");
+    ctx.strokeStyle = color("grid");
+    ctx.textAlign = "right";
+    for (let v=low; v<=high; v+=step) {
+      ctx.fillText(v,w-4,y(v)+4);
+      ctx.beginPath(); ctx.moveTo(0,y(v)); ctx.lineTo(w-36,y(v)); ctx.stroke();
+    }
+    ctx.textAlign = "center";
+    const all = to-from === 419;
+    for (const i of all ? [0,104,209,294,357,419] : [from,Math.round((from+to)/2),to]) {
+      ctx.fillText(i+1,x(i),h-7);
+      if (all && (i===294 || i===357)) {
+        ctx.setLineDash([4,4]); ctx.strokeStyle=color("muted");
+        ctx.beginPath(); ctx.moveTo(x(i),15); ctx.lineTo(x(i),h-32); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.beginPath();
+    values.forEach((v,i) => ctx.lineTo(x(i+from), y(v)));
+    ctx.strokeStyle = color("accent"); ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.stroke();
+    ctx.lineTo(x(to),h-32); ctx.lineTo(x(from),h-32);
+    ctx.fillStyle = color("accent"); ctx.globalAlpha = .045; ctx.fill(); ctx.globalAlpha = 1;
+    if (cursor !== to) {
+      ctx.beginPath(); ctx.moveTo(x(cursor),15); ctx.lineTo(x(cursor),h-32);
+      ctx.lineWidth=1; ctx.strokeStyle=color("muted"); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x(cursor),y(value),4.5,0,2*Math.PI); ctx.fill();
+    ctx.strokeStyle=color("bg"); ctx.lineWidth=1.5; ctx.stroke();
+  }
+
   function methodGraphic() {
     const target = $("methodGraphic"); target.replaceChildren();
     if (activeView === "reportsPanel") return;
@@ -217,6 +294,7 @@ function setupResearchWorkspace() {
       csv === null ? "Deterministic demo close series, rebased to 100. No real market data." : "The uploaded data is validated by the research engine when you run an experiment.";
     $("datasetTag").textContent = activeView === "reportsPanel" ? `${history.length} reports` : csv === null ? "420 bars" : "CSV selected";
     methodGraphic();
+    paintFixture();
   }
   function updateResult() {
     if (runningView === activeView) {
@@ -398,6 +476,7 @@ function setupResearchWorkspace() {
   });
   $("downloadResearch").addEventListener("click",()=>{if(report)download(report);});
   window.addEventListener("resize",drawChart);
+  setupFixture();
   modelCount();refreshHistory();theme(initial);activate(tabs[0]);
 }
 if (document.getElementById("researchWorkspace")) {
