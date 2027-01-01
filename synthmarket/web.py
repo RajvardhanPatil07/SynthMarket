@@ -38,7 +38,7 @@ from .generator import MultiAssetSyntheticMarketGenerator, SyntheticMarketGenera
 from .integrations import write_backtrader_csv_bundle, write_vectorbt_close_matrix_csv
 from .models.wgan import MultiAssetWGANConfig, WGANConfig
 from .multi_asset import evaluate_cross_asset_realism
-from .research import run_research
+from .research import fixture_preview, run_research
 from .storage import DEFAULT_DB_PATH, SynthMarketStore
 from .strategies import (
     StrategySpec,
@@ -518,6 +518,8 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
                 self._serve_file(STATIC_DIR / "index.html", send_body=send_body)
             elif path == "/research":
                 self._serve_file(STATIC_DIR / "research.html", send_body=send_body)
+            elif path == "/api/research/fixture":
+                self._json(fixture_preview())
             elif path.startswith("/static/"):
                 asset_path = (STATIC_DIR / path.removeprefix("/static/")).resolve()
                 if not asset_path.is_relative_to(STATIC_DIR.resolve()):
@@ -562,7 +564,7 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
             if parsed.path.startswith("/api/research/"):
                 try:
                     size = int(self.headers.get("Content-Length", 0))
-                    if size > 600_000:
+                    if size < 0 or size > 600_000:
                         raise ValueError("Research request too large.")
                     payload = self._read_json()
                     result = run_research(parsed.path.rsplit("/", 1)[-1], payload)
@@ -664,7 +666,10 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
 
         def _read_json(self) -> dict[str, Any]:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            return json.loads(body.decode("utf-8") or "{}")
+            payload = json.loads(body.decode("utf-8") or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("Request body must be a JSON object.")
+            return payload
 
         def _serve_file(self, path: Path, send_body: bool = True) -> None:
             resolved = path.resolve()
@@ -685,13 +690,14 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
                 with resolved.open("rb") as file:
                     self.wfile.write(file.read())
 
-        def _json(self, payload: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
+        def _json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
             body = json.dumps(json_safe(payload), allow_nan=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
 
     return SynthMarketHandler
 
@@ -759,7 +765,9 @@ def find_available_port(host: str, start_port: int, attempts: int = 100) -> int:
 def _bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
     try:
         parsed = int(value)
-    except (TypeError, ValueError) as exc:
+        if isinstance(value, bool) or float(value) != parsed:
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{name} must be an integer.") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}.")
@@ -769,7 +777,9 @@ def _bounded_int(value: Any, name: str, minimum: int, maximum: int) -> int:
 def _bounded_float(value: Any, name: str, minimum: float, maximum: float) -> float:
     try:
         parsed = float(value)
-    except (TypeError, ValueError) as exc:
+        if isinstance(value, bool) or not np.isfinite(parsed):
+            raise ValueError
+    except (TypeError, ValueError, OverflowError) as exc:
         raise ValueError(f"{name} must be numeric.") from exc
     if parsed < minimum or parsed > maximum:
         raise ValueError(f"{name} must be between {minimum} and {maximum}.")

@@ -57,3 +57,15 @@ def test_hosted_design_assets_serve_with_correct_media_types():
         assert response.status_code == 200
         assert response.headers["content-type"].startswith(mime)
         assert response.content
+
+
+def test_inspectable_close_series_tracks_demo():
+    from synthmarket.research import sample_market
+
+    client = TestClient(create_app())
+    bars = client.get("/api/research/fixture").json()
+    closes = sample_market()["Close"]
+    assert len(bars) == len(closes) == 420
+    for (day, price), (timestamp, close) in zip(bars, closes.items(), strict=True):
+        assert day == timestamp.date().isoformat()
+        assert abs(price - close / closes.iloc[0] * 100) < 1e-10

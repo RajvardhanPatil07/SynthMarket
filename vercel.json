@@ -7,5 +7,5 @@
       "excludeFiles": "{tests/**,examples/**,docs/**,artifacts/**,.venv/**}"
     }
   },
-  "git": { "deploymentEnabled": { "feat/quant-research-workspace": false } }
+  "git": { "deploymentEnabled": { "feat/quant-research-workspace": false, "agent/atlas-research-desk": false } }
 }

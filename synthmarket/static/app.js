@@ -54,10 +54,11 @@ function setupResearchWorkspace() {
     });
     $("labGrid").dataset.view = activeView;
     const view = views[activeView];
-    $("researchTitle").textContent = view.title; $("breadcrumb").textContent = view.title;
+    $("researchTitle").textContent = view.title;
     $("researchDescription").textContent = view.description; $("resultTitle").textContent = view.output;
     $("resultSubtitle").textContent = view.subtitle;
     updateResult();
+    if (userInitiated) tab.scrollIntoView({block:"nearest",inline:"nearest"});
     if (userInitiated) window.scrollTo({top: 0, behavior: "instant"});
   }
   tabs.forEach((tab, index) => {
@@ -79,6 +80,7 @@ function setupResearchWorkspace() {
     themeButton.textContent = value === "dark" ? "Light" : "Dark";
     themeButton.setAttribute("aria-label", value === "dark" ? "Switch to light theme" : "Switch to dark theme");
     drawChart();
+    paintFixture();
   }
   let initial = "light";
   try { initial = localStorage.getItem("synthmarket-theme") || "light"; } catch (_) { /* storage unavailable */ }
@@ -89,24 +91,51 @@ function setupResearchWorkspace() {
     if (!report && !runningView) showEmpty();
     refreshReportContext();
   }
+  let readingFile = false;
+  function syncRunButtons() {
+    document.querySelectorAll("form button[type=submit]").forEach(button => {
+      button.disabled = readingFile || runningView !== null;
+    });
+  }
   $("researchCsv").addEventListener("change", async () => {
-    const file = $("researchCsv").files[0], sequence = ++fileRequest;
+    const file = $("researchCsv").files[0];
     if (!file) return;
-    if (file.size > 512000) {
-      $("researchCsv").value = ""; csv = null; datasetStatus("File too large; using demo"); return;
-    }
+    const sequence = ++fileRequest;
+    readingFile = true;
+    syncRunButtons();
+    $("dataStatus").textContent = "Reading CSV…";
     try {
+      if (file.size > 512000) throw new Error("File exceeds 512 KB");
       const content = await file.text();
       if (sequence !== fileRequest) return;
-      csv = content; datasetStatus(file.name, true);
-    } catch (_) { if (sequence === fileRequest) { csv = null; datasetStatus("Could not read file; using demo"); } }
+      if (!content.trim()) throw new Error("CSV is empty");
+      csv = content;
+      datasetStatus(file.name, true);
+    } catch (error) {
+      if (sequence !== fileRequest) return;
+      $("researchCsv").value = "";
+      csv = null;
+      datasetStatus((error.message || "Cannot read CSV") + ". Demo selected.");
+    } finally {
+      if (sequence === fileRequest) {
+        readingFile = false;
+        syncRunButtons();
+      }
+    }
   });
   $("resetDataset").addEventListener("click", () => {
-    fileRequest++; csv = null; $("researchCsv").value = ""; datasetStatus("Simulated demo selected");
+    fileRequest++;
+    readingFile = false;
+    syncRunButtons();
+    csv = null;
+    $("researchCsv").value = "";
+    datasetStatus("Simulated demo selected");
   });
   function modelCount() {
     const count = document.querySelectorAll("#arenaForm input[name=models]:checked").length;
-    $("modelCount").textContent = `${count} / 4 selected`;
+    $("modelCount").textContent = count < 1 || count > 4
+      ? `${count} selected · Choose 1–4`
+      : `${count} / 4 selected`;
     $("modelCount").style.color = count < 1 || count > 4 ? "var(--color-negative)" : "";
     if(count >= 1 && count <= 4 && errors.get("arenaPanel") === "Choose one to four models") { errors.delete("arenaPanel"); if(activeView === "arenaPanel") updateResult(); }
   }
@@ -117,6 +146,7 @@ function setupResearchWorkspace() {
   function refreshReportContext() {
     const notice = $("previousRunNotice");
     if(!notice||!report||activeView==="reportsPanel") return;
+    if (errors.has(activeView)) return;
     const used=reportInputs.get(report), now=inputSnapshot($(formByTool[report.tool]));
     notice.hidden=!used || (used.csv===now.csv && used.seed===now.seed && used.values===now.values);
   }
@@ -160,12 +190,17 @@ function setupResearchWorkspace() {
     history.forEach((item) => {
       const row = el("div", undefined, "research-history-row"), meta = el("div");
       meta.append(el("strong", names[item.tool] || item.tool, "history-name"),
-        el("span", `${item.dataset.rows} observations · dataset ${item.dataset.version} · seed ${item.experiment.seed}`, "history-meta"));
+        el("span", `${item.dataset.rows} observations · dataset ${item.dataset.version} · seed ${item.experiment.seed} · ${item.experiment.created_at.slice(11,19)} UTC`, "history-meta"));
       const view = el("button", "Open", "secondary-button"); view.type = "button";
-      view.setAttribute("aria-label", `Open ${names[item.tool]} report`);
-      view.addEventListener("click", () => { show(item); setStatus("Complete", "complete"); });
+      view.setAttribute("aria-label", `Open ${names[item.tool]} report from ${item.experiment.created_at}`);
+      view.addEventListener("click", () => {
+        show(item);
+        setStatus("Complete", "complete");
+        $("resultsPanel").focus({preventScroll:true});
+        $("resultsPanel").scrollIntoView({block:"nearest"});
+      });
       const save = el("button", "JSON", "secondary-button"); save.type = "button";
-      save.setAttribute("aria-label", `Export ${names[item.tool]} JSON`); save.addEventListener("click", () => download(item));
+      save.setAttribute("aria-label", `Export ${names[item.tool]} JSON from ${item.experiment.created_at}`); save.addEventListener("click", () => download(item));
       row.append(meta,view,save); h.append(row);
     });
   }
@@ -175,7 +210,13 @@ function setupResearchWorkspace() {
     const t = el("table"), thead = el("thead"), tr = el("tr"), tbody = el("tbody");
     headers.forEach((value) => { const th = el("th", value); th.scope = "col"; tr.append(th); });
     thead.append(tr); t.append(thead);
-    rows.forEach((row) => { const entry = el("tr"); row.forEach((value) => entry.append(el("td", display(value)))); tbody.append(entry); });
+    rows.forEach(([key,...values]) => {
+      const entry = el("tr"), heading = el("th", display(key));
+      heading.scope = "row";
+      entry.append(heading);
+      values.forEach(value => entry.append(el("td", display(value))));
+      tbody.append(entry);
+    });
     t.append(tbody); wrapper.append(t); return wrapper;
   }
   function summary(items) {
@@ -186,6 +227,99 @@ function setupResearchWorkspace() {
     });
     return box;
   }
+  // Generated from sample_market().Close, indexed to the first close.
+  // Keep the original static plot available if the data asset fails to load.
+  const price = $("price");
+  let bars = [], from = 0, to = 419, cursor = to;
+  function setupFixture() {
+    fetch("/api/research/fixture").then(response => {
+      if (!response.ok) throw new Error("Fixture unavailable");
+      return response.json();
+    }).then(rows => {
+      if (!Array.isArray(rows) || rows.length !== 420 || !rows.every(row =>
+        Array.isArray(row) && typeof row[0] === "string" && Number.isFinite(row[1]) && row[1] > 0
+      ) || !price.getContext("2d")) return;
+      bars = rows;
+      $("fixtureChart").querySelector("svg").setAttribute("hidden", "");
+      document.querySelector(".quote").hidden = price.hidden = false;
+      if (typeof ResizeObserver === "function") new ResizeObserver(paintFixture).observe(price);
+      else window.addEventListener("resize", paintFixture);
+      paintFixture();
+    }).catch(() => { /* The static SVG is already visible. */ });
+    const buttons = [...document.querySelectorAll(".ranges button")];
+    buttons.forEach((button, i) => button.addEventListener("click", () => {
+      [from,to] = [[0,419],[0,293],[294,356],[357,419]][i];
+      buttons.forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+      cursor = to;
+      paintFixture();
+    }));
+    function inspectPrice(event) {
+      const fraction = (event.clientX - price.getBoundingClientRect().left - 17) / (price.clientWidth - 63);
+      cursor = Math.max(from, Math.min(to, Math.round(from + (to - from) * fraction)));
+      paintFixture();
+    }
+    price.addEventListener("pointermove", inspectPrice);
+    price.addEventListener("pointerdown", inspectPrice);
+    price.addEventListener("pointerleave", event => {
+      if (event.pointerType !== "touch") { cursor = to; paintFixture(); }
+    });
+    price.addEventListener("keydown", event => {
+      const targets = {ArrowLeft:cursor-1, ArrowRight:cursor+1, PageDown:cursor-10, PageUp:cursor+10, Home:from, End:to};
+      if (!(event.key in targets)) return;
+      event.preventDefault();
+      cursor = Math.max(from, Math.min(to, targets[event.key]));
+      paintFixture();
+    });
+  }
+  function paintFixture() {
+    if (!bars.length || !price.clientWidth) return;
+    const [date,value] = bars[cursor], change = value / bars[from][1] - 1;
+    $("closeValue").textContent = value.toFixed(2);
+    $("closeDelta").textContent = (change > 0 ? "+" : "") + (change * 100).toFixed(2) + "%";
+    $("closeDelta").style.color = change < 0 ? "var(--color-negative)" : "var(--color-positive)";
+    $("closeDate").textContent = date + "   ·   Bar " + (cursor + 1) + "   ·   Change since bar " + (from + 1);
+    const w = price.clientWidth, h = price.clientHeight, scale = Math.min(devicePixelRatio || 1, 2);
+    price.width = w * scale;
+    price.height = h * scale;
+    const ctx = price.getContext("2d"), style = getComputedStyle(document.documentElement);
+    const color = key => style.getPropertyValue("--chart-" + key).trim();
+    ctx.scale(scale, scale);
+    const values = bars.slice(from,to+1).map(row => row[1]);
+    const step = values.length > 100 ? 10 : 5;
+    const low = (to-from === 419 ? 70 : Math.floor(Math.min(...values)/step)*step), high = Math.max(low + step, Math.ceil(Math.max(...values)/step)*step);
+    const x = i => 17 + (w-63)*(i-from)/(to-from);
+    const y = v => 15 + (h-47)*(high-v)/(high-low);
+    ctx.font = "12px IBM Plex Sans, sans-serif";
+    ctx.fillStyle = color("muted");
+    ctx.strokeStyle = color("grid");
+    ctx.textAlign = "right";
+    for (let v=low; v<=high; v+=step) {
+      ctx.fillText(v,w-4,y(v)+4);
+      ctx.beginPath(); ctx.moveTo(0,y(v)); ctx.lineTo(w-36,y(v)); ctx.stroke();
+    }
+    ctx.textAlign = "center";
+    const all = to-from === 419;
+    for (const i of all ? [0,104,209,294,357,419] : [from,Math.round((from+to)/2),to]) {
+      ctx.fillText(i+1,x(i),h-7);
+      if (all && (i===294 || i===357)) {
+        ctx.setLineDash([4,4]); ctx.strokeStyle=color("muted");
+        ctx.beginPath(); ctx.moveTo(x(i),15); ctx.lineTo(x(i),h-32); ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    ctx.beginPath();
+    values.forEach((v,i) => ctx.lineTo(x(i+from), y(v)));
+    ctx.strokeStyle = color("accent"); ctx.lineWidth = 1.8; ctx.lineJoin = "round"; ctx.stroke();
+    ctx.lineTo(x(to),h-32); ctx.lineTo(x(from),h-32);
+    ctx.fillStyle = color("accent"); ctx.globalAlpha = .045; ctx.fill(); ctx.globalAlpha = 1;
+    if (cursor !== to) {
+      ctx.beginPath(); ctx.moveTo(x(cursor),15); ctx.lineTo(x(cursor),h-32);
+      ctx.lineWidth=1; ctx.strokeStyle=color("muted"); ctx.stroke();
+    }
+    ctx.beginPath(); ctx.arc(x(cursor),y(value),4.5,0,2*Math.PI); ctx.fill();
+    ctx.strokeStyle=color("bg"); ctx.lineWidth=1.5; ctx.stroke();
+  }
+
   function methodGraphic() {
     const target = $("methodGraphic"); target.replaceChildren();
     if (activeView === "reportsPanel") return;
@@ -216,6 +350,7 @@ function setupResearchWorkspace() {
       csv === null ? "Deterministic demo close series, rebased to 100. No real market data." : "The uploaded data is validated by the research engine when you run an experiment.";
     $("datasetTag").textContent = activeView === "reportsPanel" ? `${history.length} reports` : csv === null ? "420 bars" : "CSV selected";
     methodGraphic();
+    paintFixture();
   }
   function updateResult() {
     if (runningView === activeView) {
@@ -224,9 +359,19 @@ function setupResearchWorkspace() {
       setStatus("Running research…", "running"); return;
     }
     const item = activeView === "reportsPanel" ? history[0] : latest.get(activeView);
-    if (item) { show(item); setStatus("Complete", "complete"); }
+    if (item) {
+      show(item);
+      setStatus("Complete", "complete");
+    }
     else { showEmpty(); setStatus("Ready to run"); }
-    if (errors.has(activeView)) setStatus(errors.get(activeView),"error");
+    if (errors.has(activeView)) {
+      setStatus(errors.get(activeView),"error");
+      if (item) {
+        const notice = $("previousRunNotice");
+        notice.textContent = "The latest request failed. The report and export still show the last completed run.";
+        notice.hidden = false;
+      }
+    }
   }
   function show(item) {
     report = item; selectedPoint = null;
@@ -356,38 +501,76 @@ function setupResearchWorkspace() {
       }
       chartGeometry={kind};
     }
-    $("chartReadout").textContent=selectedPoint!==null&&chartPoints[selectedPoint]?`${chartPoints[selectedPoint].label}: ${chartPoints[selectedPoint].read}`:"Hover or use ← → to inspect";
+    $("chartReadout").textContent=selectedPoint!==null&&chartPoints[selectedPoint]?`${chartPoints[selectedPoint].label}: ${chartPoints[selectedPoint].read}`:"Tap or use ← → to inspect";
   }
-  canvas.addEventListener("pointermove",e=>{
+  function inspectResult(e) {
     if(!chartPoints.length||!chartGeometry)return;const rect=canvas.getBoundingClientRect();
     const position=chartGeometry.kind==="bars"?e.clientY-rect.top:e.clientX-rect.left;
     const key=chartGeometry.kind==="bars"?"py":"px";
     let closest=0;chartPoints.forEach((p,i)=>{if(Math.abs(p[key]-position)<Math.abs(chartPoints[closest][key]-position))closest=i;});
     if(selectedPoint!==closest){selectedPoint=closest;drawChart();}
+  }
+  canvas.addEventListener("pointermove", inspectResult);
+  canvas.addEventListener("pointerdown", inspectResult);
+  canvas.addEventListener("pointerleave", event => {
+    if (event.pointerType !== "touch") { selectedPoint = null; drawChart(); }
   });
-  canvas.addEventListener("pointerleave",()=>{selectedPoint=null;drawChart();});
-  canvas.addEventListener("keydown",event=>{if(!["ArrowLeft","ArrowRight","ArrowUp","ArrowDown"].includes(event.key)||!chartPoints.length)return;event.preventDefault();const change=["ArrowLeft","ArrowUp"].includes(event.key)?-1:1;selectedPoint=Math.max(0,Math.min(chartPoints.length-1,selectedPoint===null?0:selectedPoint+change));drawChart();});
+  canvas.addEventListener("keydown", event => {
+    if (!chartPoints.length) return;
+    const last = chartPoints.length - 1;
+    const previous = selectedPoint === null ? last : Math.max(0, selectedPoint - 1);
+    const next = selectedPoint === null ? 0 : Math.min(last, selectedPoint + 1);
+    const positions = {
+      ArrowLeft: previous, ArrowUp: previous, ArrowRight: next, ArrowDown: next,
+      Home: 0, End: last, Escape: null,
+    };
+    if (!Object.hasOwn(positions, event.key)) return;
+    event.preventDefault();
+    selectedPoint = positions[event.key];
+    drawChart();
+  });
   async function run(tool,form) {
-    if(runningView)return;
+    if(runningView || readingFile)return;
     if(!$("researchSeed").reportValidity())return;
     const submitted=inputSnapshot(form), values=new FormData(form),payload={csv,seed:Number($("researchSeed").value)};
     for(const [key,value] of values){if(key==="models")continue;payload[key]=form.elements[key].type==="number"?Number(value):value;}
     const view=toolView(tool);
     if(tool==="benchmark"){
       payload.models=values.getAll("models");
-      if(!payload.models.length||payload.models.length>4){errors.set(view,"Choose one to four models");setStatus(errors.get(view),"error");return;}
+      if(!payload.models.length||payload.models.length>4){errors.set(view,"Choose one to four models");setStatus(errors.get(view),"error");
+        form.querySelector("[name=models]").focus();
+        return;}
     }
     runningView=view;errors.delete(view);
-    const buttons=document.querySelectorAll("form button[type=submit]");buttons.forEach(button=>button.disabled=true);updateResult();
-    try{
-      const response=await fetch(`/api/research/${tool}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-      const result=await response.json();
-      if(!response.ok)throw new Error(typeof result.detail==="string"?result.detail:(result.error||"Request rejected"));
-      reportInputs.set(result,submitted);latest.set(view,result);history.unshift(result);if(history.length>12)history.pop();refreshHistory();
-    }catch(error){errors.set(view,`Research failed: ${error.message}`);}
+    syncRunButtons(); updateResult();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 65000);
+    try {
+      const response = await fetch(`/api/research/${tool}`, {
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(payload), signal: controller.signal,
+      });
+      const result = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message = typeof result?.detail === "string" ? result.detail : result?.error;
+        throw new Error(message || `Server returned ${response.status}. Check inputs and retry.`);
+      }
+      if (result?.tool !== tool || !result.dataset || !result.result || !result.experiment) {
+        throw new Error("Incomplete research response. Retry the experiment.");
+      }
+      reportInputs.set(result,submitted);
+      latest.set(view,result);
+      history.unshift(result);
+      if (history.length > 12) history.pop();
+      refreshHistory();
+    } catch (error) {
+      const reason = controller.signal.aborted ? "Request timed out. Try fewer paths." : error.message;
+      errors.set(view, `Research failed: ${reason}`);
+    }
     finally{
-      runningView=null;buttons.forEach(button=>button.disabled=false);updateResult();
-      if(activeView===view && matchMedia("(max-width: 685px)").matches) {
+      clearTimeout(timer);
+      runningView=null; syncRunButtons(); updateResult();
+      if(activeView===view && matchMedia("(max-width: 850px)").matches) {
         $("resultsPanel").scrollIntoView({block:"start",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"instant":"smooth"});
       }
     }
@@ -397,9 +580,7 @@ function setupResearchWorkspace() {
   });
   $("downloadResearch").addEventListener("click",()=>{if(report)download(report);});
   window.addEventListener("resize",drawChart);
-  const orientation=window.matchMedia("(max-width: 960px)");
-  function setOrientation(){document.querySelector(".research-tabs").setAttribute("aria-orientation",orientation.matches?"horizontal":"vertical");}
-  orientation.addEventListener("change",setOrientation);setOrientation();
+  setupFixture();
   modelCount();refreshHistory();theme(initial);activate(tabs[0]);
 }
 if (document.getElementById("researchWorkspace")) {
@@ -551,6 +732,7 @@ tabButtons.forEach((button, index) => {
     const nextButton = tabButtons[nextIndex];
     setActiveTab(nextButton.dataset.tabTarget);
     nextButton.focus({ preventScroll: true });
+    nextButton.scrollIntoView({block:"nearest", inline:"nearest"});
   });
 });
 
@@ -589,6 +771,15 @@ builderDropZone.addEventListener("drop", (event) => {
   }
 });
 
+// Native validation runs before submit, including controls in inactive tabs.
+form.addEventListener("invalid", event => {
+  const panel = event.target.closest(".tab-panel");
+  if (!panel || form.querySelector(":invalid") !== event.target) return;
+  setActiveTab(panel.id);
+  const label = event.target.labels?.[0]?.querySelector("span")?.textContent || event.target.name;
+  setMessage(`${label}: ${event.target.validationMessage}`);
+}, true);
+
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const params = Object.fromEntries(new FormData(form).entries());
@@ -618,16 +809,20 @@ form.addEventListener("submit", async (event) => {
     setBusy(false);
     setStatus("failed");
     setMessage(error.message);
+    pathHint.textContent = "Run failed";
+    drawAllEmpty("Correct the run settings and retry");
   }
 });
 
 async function bootstrap() {
+  runButton.disabled = true;
   try {
     await loadStrategyTemplates();
-    await loadWorkspace();
+    await loadWorkspace().catch(() => setMessage("Saved runs are unavailable. Reload to retry."));
     const health = await fetch("/api/health");
     healthDot.classList.toggle("online", health.ok);
     const latest = await fetch("/api/latest");
+    if (!latest.ok) throw new Error("Could not restore the latest job");
     const payload = await latest.json();
     if (payload.job) {
       activeJobId = payload.job.job_id;
@@ -635,12 +830,15 @@ async function bootstrap() {
       if (["queued", "running"].includes(payload.job.status)) {
         setBusy(true);
         startPolling();
+        return;
       }
     } else {
       drawAllEmpty();
     }
-  } catch {
+    setBusy(false);
+  } catch (error) {
     healthDot.classList.remove("online");
+    setMessage(`Local workspace unavailable. Reload to retry. ${error.message}`);
   }
 }
 
@@ -659,6 +857,18 @@ function setActiveTab(targetId) {
   redrawCharts();
 }
 
+function showGenerator(mode) {
+  document.getElementById("generatorLabel").textContent =
+    mode === "single_asset" ? "Single-asset WGAN" : "Correlated WGAN";
+}
+
+function showConfiguredGenerator() {
+  const tickers = form.elements.ticker.value.split(/[,;]/).filter(part => part.trim());
+  showGenerator(tickers.length < 2 ? "single_asset" : form.elements.generation_mode.value);
+}
+form.elements.ticker.addEventListener("input", showConfiguredGenerator);
+form.elements.generation_mode.addEventListener("change", showConfiguredGenerator);
+
 function applyPreset(name) {
   const preset = presets[name];
   if (!preset) {
@@ -670,6 +880,7 @@ function applyPreset(name) {
       control.value = String(value);
     }
   });
+  showConfiguredGenerator();
   if (strategyTemplate.value === "sma_crossover") {
     setStrategyParam("short_window", preset.sma_short);
     setStrategyParam("long_window", preset.sma_long);
@@ -677,32 +888,36 @@ function applyPreset(name) {
 }
 
 function startPolling() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(fetchActiveJob, 1200);
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(fetchActiveJob, 1200);
 }
 
 async function fetchActiveJob() {
-  if (!activeJobId) {
-    return;
-  }
-  const response = await fetch(`/api/jobs/${activeJobId}`);
-  const payload = await response.json();
-  if (!response.ok) {
+  const jobId = activeJobId;
+  if (!jobId) return;
+  try {
+    const response = await fetch(`/api/jobs/${jobId}`);
+    const payload = await response.json();
+    if (jobId !== activeJobId) return;
+    if (!response.ok) throw new Error(payload.error || "Unable to load job");
+    renderJob(payload.job);
+    if (["queued", "running"].includes(payload.job.status)) {
+      startPolling();
+      return;
+    }
     setBusy(false);
-    setMessage(payload.error || "Unable to load job");
-    clearInterval(pollTimer);
-    return;
-  }
-  renderJob(payload.job);
-  if (!["queued", "running"].includes(payload.job.status)) {
+    activeJobId = null;
+    loadWorkspace().catch(() => setMessage("Run finished. Reload to refresh saved runs."));
+  } catch (error) {
+    if (jobId !== activeJobId) return;
     setBusy(false);
-    clearInterval(pollTimer);
-    loadWorkspace();
+    setMessage(`Lost contact with run ${jobId}. Reload to reconnect. ${error.message}`);
   }
 }
 
 function renderJob(job) {
   lastJob = job;
+  if (job.params?.generation_mode) showGenerator(job.params.generation_mode);
   setStatus(job.status);
   setMessage(job.message || job.stage);
   stageText.textContent = labelize(job.stage);
@@ -724,6 +939,12 @@ function renderJob(job) {
   }
   if (job.files && Object.keys(job.files).length) {
     renderFiles(job);
+  }
+  if (job.status === "failed") {
+    pathHint.textContent = "Run failed";
+    redrawCharts();
+  } else if (job.stage === "saved_backtest") {
+    pathHint.textContent = "Saved run · Download the synthetic CSV for paths";
   }
   renderWarnings(job.warnings || []);
 }
@@ -763,7 +984,8 @@ function viewSavedRun(runId, targetTab = "backtestTab", returnTab = null) {
   setMessage(`Viewing saved backtest ${run.run_id}`);
   setStatus("succeeded");
   setBusy(false);
-  clearInterval(pollTimer);
+  activeJobId = null;
+  clearTimeout(pollTimer);
   setActiveTab(targetTab);
 }
 
@@ -841,6 +1063,13 @@ function renderFiles(job) {
   if (job.files.backtest_csv) {
     downloadActions.appendChild(fileLink(job.job_id, "backtest_csv", "Backtest CSV"));
   }
+  for (const [key, label] of [
+    ["execution_csv", "Execution paths CSV"],
+    ["execution_fills", "Execution fills CSV"],
+    ["experiment_manifest", "Experiment JSON"],
+  ]) {
+    if (job.files[key]) downloadActions.appendChild(fileLink(job.job_id, key, label));
+  }
   if (job.files.strategy_json) {
     downloadActions.appendChild(fileLink(job.job_id, "strategy_json", "Strategy JSON"));
   }
@@ -875,6 +1104,7 @@ function renderFiles(job) {
 function fileLink(jobId, key, label) {
   const link = document.createElement("a");
   link.href = `/api/files/${jobId}/${key}`;
+  link.download = "";
   link.textContent = label;
   return link;
 }
@@ -898,6 +1128,7 @@ function renderWarnings(warnings) {
 
 async function loadStrategyTemplates() {
   const response = await fetch("/api/strategies/templates");
+  if (!response.ok) throw new Error("Could not load strategy templates");
   const payload = await response.json();
   strategyTemplates = payload.templates || [];
   strategyTemplate.innerHTML = strategyTemplates
@@ -1026,6 +1257,7 @@ async function saveCurrentStrategy() {
 
 async function loadWorkspace() {
   const [runsResponse, strategiesResponse] = await Promise.all([fetch("/api/runs"), fetch("/api/strategies")]);
+  if (!runsResponse.ok || !strategiesResponse.ok) throw new Error("Could not load saved work");
   const runsPayload = await runsResponse.json();
   const strategiesPayload = await strategiesResponse.json();
   savedRuns = runsPayload.runs || [];
@@ -1113,18 +1345,23 @@ async function compareSelectedRuns() {
     return;
   }
   compareStatus.textContent = "Comparing…";
-  const response = await fetch("/api/compare", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ run_ids: runIds }),
-  });
-  const payload = await response.json();
-  if (!response.ok) {
-    compareStatus.textContent = payload.error || "Unable to compare";
-    return;
+  compareButton.disabled = true;
+  renderCompareRows([]);
+  try {
+    const response = await fetch("/api/compare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ run_ids: runIds }),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to compare");
+    renderCompareRows(payload.comparison?.runs || []);
+    compareStatus.textContent = `${payload.comparison?.count || 0} run(s) compared`;
+  } catch (error) {
+    compareStatus.textContent = `Comparison failed. Retry when connected. ${error.message}`;
+  } finally {
+    compareButton.disabled = false;
   }
-  renderCompareRows(payload.comparison?.runs || []);
-  compareStatus.textContent = `${payload.comparison?.count || 0} run(s) compared`;
 }
 
 function renderCompareRows(rows) {
@@ -1181,6 +1418,14 @@ function drawEquityChart(backtest) {
 }
 
 function redrawCharts() {
+  if (["running", "queued"].includes(lastJob?.status) || (!lastJob && runButton.disabled)) {
+    drawAllEmpty("Training in progress");
+    return;
+  }
+  if (lastJob?.status === "failed") {
+    drawAllEmpty("Run failed. Check the status message.");
+    return;
+  }
   if (!lastJob) {
     drawAllEmpty();
     return;
@@ -1293,6 +1538,7 @@ function fitCanvas(canvas) {
 }
 
 function resetOutputs() {
+  lastJob = null;
   metricStatus.textContent = "-";
   metricKs.textContent = "-";
   metricVol.textContent = "-";
