@@ -1592,3 +1592,26 @@ table { font-variant-numeric: tabular-nums; }
   .research-history-row > div { grid-column: 1/-1; }
 }
 
+/* Keep all four destinations visible together on phones. */
+.config-panel .panel-icon { display: none; }
+.nav-footer .nav-source { display: inline-flex; align-items: center; gap: 6px; }
+@media(max-width:685px) {
+  .terminal-tabs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 4px; padding: 4px 0 8px; }
+  .terminal-tabs .tab-button { white-space: normal; min-height: 40px; gap: 6px; }
+  .empty-top { position: relative; display: block; }
+  .empty-top h3 { margin-right: 68px; font-size: 16px; }
+  .quiet-chip { position: absolute; right: 0; top: 0; }
+  .split-labels > div { border-left: 3px solid var(--chart-training); padding-left: 8px; }
+  .split-labels > div:nth-child(2) { border-color: var(--chart-validation); }
+  .split-labels > div:nth-child(3) { border-color: var(--chart-test); }
+  .split-labels { margin-top: 12px; }
+  .result-stat { padding-block: 8px; }
+}
+@media(max-width:385px) {
+  .mast .terminal-brand small { display: block; margin: 2px 0 0; font-size: 12px; }
+  .terminal-tabs .tab-button .ui-icon, .model-choice .model-type { display: none; }
+  .terminal-tabs .tab-button { padding: 6px 4px; justify-content: center; font-size: 12px; }
+  .terminal-shell { --gutter: 12px; }
+  .utilities .env-label { max-width: 56px; }
+  .config-panel .panel-heading h2 { font-size: 16px; }
+}
