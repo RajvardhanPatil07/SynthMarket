@@ -855,6 +855,18 @@ function setActiveTab(targetId) {
   redrawCharts();
 }
 
+function showGenerator(mode) {
+  document.getElementById("generatorLabel").textContent =
+    mode === "single_asset" ? "Single-asset WGAN" : "Correlated WGAN";
+}
+
+function showConfiguredGenerator() {
+  const tickers = form.elements.ticker.value.split(/[,;]/).filter(part => part.trim());
+  showGenerator(tickers.length < 2 ? "single_asset" : form.elements.generation_mode.value);
+}
+form.elements.ticker.addEventListener("input", showConfiguredGenerator);
+form.elements.generation_mode.addEventListener("change", showConfiguredGenerator);
+
 function applyPreset(name) {
   const preset = presets[name];
   if (!preset) {
@@ -866,6 +878,7 @@ function applyPreset(name) {
       control.value = String(value);
     }
   });
+  showConfiguredGenerator();
   if (strategyTemplate.value === "sma_crossover") {
     setStrategyParam("short_window", preset.sma_short);
     setStrategyParam("long_window", preset.sma_long);
@@ -902,6 +915,7 @@ async function fetchActiveJob() {
 
 function renderJob(job) {
   lastJob = job;
+  if (job.params?.generation_mode) showGenerator(job.params.generation_mode);
   setStatus(job.status);
   setMessage(job.message || job.stage);
   stageText.textContent = labelize(job.stage);
