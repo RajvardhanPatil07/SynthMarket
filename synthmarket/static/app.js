@@ -1063,6 +1063,13 @@ function renderFiles(job) {
   if (job.files.backtest_csv) {
     downloadActions.appendChild(fileLink(job.job_id, "backtest_csv", "Backtest CSV"));
   }
+  for (const [key, label] of [
+    ["execution_csv", "Execution paths CSV"],
+    ["execution_fills", "Execution fills CSV"],
+    ["experiment_manifest", "Experiment JSON"],
+  ]) {
+    if (job.files[key]) downloadActions.appendChild(fileLink(job.job_id, key, label));
+  }
   if (job.files.strategy_json) {
     downloadActions.appendChild(fileLink(job.job_id, "strategy_json", "Strategy JSON"));
   }
@@ -1097,6 +1104,7 @@ function renderFiles(job) {
 function fileLink(jobId, key, label) {
   const link = document.createElement("a");
   link.href = `/api/files/${jobId}/${key}`;
+  link.download = "";
   link.textContent = label;
   return link;
 }
