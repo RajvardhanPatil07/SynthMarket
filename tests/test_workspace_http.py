@@ -34,3 +34,11 @@ def test_local_entry_points_and_fixture(workspace):
     head = workspace.head(path)
     assert head.content == b""
     assert int(head.headers["content-length"]) == len(response.content)
+
+
+@pytest.mark.parametrize("path", ["/api/research/scenario", "/api/run", "/api/compare"])
+def test_bad_payload_returns_a_recoverable_client_error(workspace, path):
+    response = workspace.post(path, json=["unexpected"])
+    assert response.status_code == 400
+    assert "JSON object" in response.json()["error"]
+    assert workspace.get("/api/health").json()["ok"]

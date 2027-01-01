@@ -564,7 +564,7 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
             if parsed.path.startswith("/api/research/"):
                 try:
                     size = int(self.headers.get("Content-Length", 0))
-                    if size > 600_000:
+                    if size < 0 or size > 600_000:
                         raise ValueError("Research request too large.")
                     payload = self._read_json()
                     result = run_research(parsed.path.rsplit("/", 1)[-1], payload)
@@ -666,7 +666,10 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
 
         def _read_json(self) -> dict[str, Any]:
             body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
-            return json.loads(body.decode("utf-8") or "{}")
+            payload = json.loads(body.decode("utf-8") or "{}")
+            if not isinstance(payload, dict):
+                raise ValueError("Request body must be a JSON object.")
+            return payload
 
         def _serve_file(self, path: Path, send_body: bool = True) -> None:
             resolved = path.resolve()
