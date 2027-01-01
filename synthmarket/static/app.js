@@ -214,6 +214,13 @@ function setupResearchWorkspace() {
       paintFixture();
     });
     price.addEventListener("pointerleave", () => { cursor = to; paintFixture(); });
+    price.addEventListener("keydown", event => {
+      const targets = {ArrowLeft:cursor-1, ArrowRight:cursor+1, PageDown:cursor-10, PageUp:cursor+10, Home:from, End:to};
+      if (!(event.key in targets)) return;
+      event.preventDefault();
+      cursor = Math.max(from, Math.min(to, targets[event.key]));
+      paintFixture();
+    });
   }
   function paintFixture() {
     if (!bars.length || !price.clientWidth) return;
