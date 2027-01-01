@@ -38,7 +38,7 @@ from .generator import MultiAssetSyntheticMarketGenerator, SyntheticMarketGenera
 from .integrations import write_backtrader_csv_bundle, write_vectorbt_close_matrix_csv
 from .models.wgan import MultiAssetWGANConfig, WGANConfig
 from .multi_asset import evaluate_cross_asset_realism
-from .research import run_research
+from .research import fixture_preview, run_research
 from .storage import DEFAULT_DB_PATH, SynthMarketStore
 from .strategies import (
     StrategySpec,
@@ -518,6 +518,8 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
                 self._serve_file(STATIC_DIR / "index.html", send_body=send_body)
             elif path == "/research":
                 self._serve_file(STATIC_DIR / "research.html", send_body=send_body)
+            elif path == "/api/research/fixture":
+                self._json(fixture_preview())
             elif path.startswith("/static/"):
                 asset_path = (STATIC_DIR / path.removeprefix("/static/")).resolve()
                 if not asset_path.is_relative_to(STATIC_DIR.resolve()):
@@ -685,13 +687,14 @@ def make_handler(manager: JobManager) -> type[BaseHTTPRequestHandler]:
                 with resolved.open("rb") as file:
                     self.wfile.write(file.read())
 
-        def _json(self, payload: dict[str, Any], status: HTTPStatus = HTTPStatus.OK) -> None:
+        def _json(self, payload: Any, status: HTTPStatus = HTTPStatus.OK) -> None:
             body = json.dumps(json_safe(payload), allow_nan=False).encode("utf-8")
             self.send_response(status)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
-            self.wfile.write(body)
+            if self.command != "HEAD":
+                self.wfile.write(body)
 
     return SynthMarketHandler
 
