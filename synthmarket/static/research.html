@@ -81,7 +81,7 @@
             <p class="field-note">Reports are retained until this tab is reloaded or closed. Download JSON to keep dataset, split, parameters and metrics.</p>
           </section>
         </div>
-        <section class="panel result-panel" id="resultsPanel" aria-label="Research output" aria-busy="false">
+        <section class="panel result-panel" id="resultsPanel" tabindex="-1" aria-label="Research output" aria-busy="false">
           <div class="panel-heading result-heading"><div><h2 id="resultTitle">Research output</h2><p id="resultSubtitle">Compare on unseen data before making a model choice.</p></div><div class="result-actions"><span id="researchStatus" class="run-status" role="status" data-state="idle">Ready to run</span><button class="secondary-button export-button" type="button" id="downloadResearch" disabled><svg class="ui-icon" aria-hidden="true"><use href="/static/assets/icons.svg#download"></use></svg> <span>Export JSON</span></button></div></div>
           <div id="researchEmpty" class="research-empty">
             <div class="empty-top"><div><h3 id="emptyTitle">Simulated market fixture</h3><p id="emptyDescription">Deterministic demo close series, rebased to 100. No real market data.</p></div><span class="quiet-chip" id="datasetTag">420 bars</span></div>

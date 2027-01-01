@@ -190,12 +190,17 @@ function setupResearchWorkspace() {
     history.forEach((item) => {
       const row = el("div", undefined, "research-history-row"), meta = el("div");
       meta.append(el("strong", names[item.tool] || item.tool, "history-name"),
-        el("span", `${item.dataset.rows} observations · dataset ${item.dataset.version} · seed ${item.experiment.seed}`, "history-meta"));
+        el("span", `${item.dataset.rows} observations · dataset ${item.dataset.version} · seed ${item.experiment.seed} · ${item.experiment.created_at.slice(11,19)} UTC`, "history-meta"));
       const view = el("button", "Open", "secondary-button"); view.type = "button";
-      view.setAttribute("aria-label", `Open ${names[item.tool]} report`);
-      view.addEventListener("click", () => { show(item); setStatus("Complete", "complete"); });
+      view.setAttribute("aria-label", `Open ${names[item.tool]} report from ${item.experiment.created_at}`);
+      view.addEventListener("click", () => {
+        show(item);
+        setStatus("Complete", "complete");
+        $("resultsPanel").focus({preventScroll:true});
+        $("resultsPanel").scrollIntoView({block:"nearest"});
+      });
       const save = el("button", "JSON", "secondary-button"); save.type = "button";
-      save.setAttribute("aria-label", `Export ${names[item.tool]} JSON`); save.addEventListener("click", () => download(item));
+      save.setAttribute("aria-label", `Export ${names[item.tool]} JSON from ${item.experiment.created_at}`); save.addEventListener("click", () => download(item));
       row.append(meta,view,save); h.append(row);
     });
   }
