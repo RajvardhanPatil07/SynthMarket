@@ -868,27 +868,30 @@ function applyPreset(name) {
 }
 
 function startPolling() {
-  clearInterval(pollTimer);
-  pollTimer = setInterval(fetchActiveJob, 1200);
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(fetchActiveJob, 1200);
 }
 
 async function fetchActiveJob() {
-  if (!activeJobId) {
-    return;
-  }
-  const response = await fetch(`/api/jobs/${activeJobId}`);
-  const payload = await response.json();
-  if (!response.ok) {
+  const jobId = activeJobId;
+  if (!jobId) return;
+  try {
+    const response = await fetch(`/api/jobs/${jobId}`);
+    const payload = await response.json();
+    if (jobId !== activeJobId) return;
+    if (!response.ok) throw new Error(payload.error || "Unable to load job");
+    renderJob(payload.job);
+    if (["queued", "running"].includes(payload.job.status)) {
+      startPolling();
+      return;
+    }
     setBusy(false);
-    setMessage(payload.error || "Unable to load job");
-    clearInterval(pollTimer);
-    return;
-  }
-  renderJob(payload.job);
-  if (!["queued", "running"].includes(payload.job.status)) {
+    activeJobId = null;
+    loadWorkspace().catch(() => setMessage("Run finished. Reload to refresh saved runs."));
+  } catch (error) {
+    if (jobId !== activeJobId) return;
     setBusy(false);
-    clearInterval(pollTimer);
-    loadWorkspace();
+    setMessage(`Lost contact with run ${jobId}. Reload to reconnect. ${error.message}`);
   }
 }
 
@@ -954,7 +957,8 @@ function viewSavedRun(runId, targetTab = "backtestTab", returnTab = null) {
   setMessage(`Viewing saved backtest ${run.run_id}`);
   setStatus("succeeded");
   setBusy(false);
-  clearInterval(pollTimer);
+  activeJobId = null;
+  clearTimeout(pollTimer);
   setActiveTab(targetTab);
 }
 
